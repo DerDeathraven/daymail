@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { publicURL, makeProxy } from './public-proxy.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -239,9 +239,18 @@ export async function automate(page, recipient, decide) {
 }
 
 async function main(input) {
-  if (!publicURL(input.url)) return {status:'blocked'};
-  const manual = input.manual === true;
-  if (!manual && !input.codex) return {status:'unavailable'};
+  const checking = input.operation === 'checkBrowser';
+  if (!checking && !publicURL(input.url)) return {status:'blocked'};
+  const manual = !checking && input.manual === true;
+  if (!checking && !manual && !input.codex) return {status:'unavailable'};
+  if (!manual) {
+    try {
+      const schema = JSON.parse(await readFile(join(here, 'decision.schema.json'), 'utf8'));
+      if (schema.properties?.control?.type !== 'integer' || !schema.required?.includes('control')) {
+        return {status:'helperMissing'};
+      }
+    } catch { return {status:'helperMissing'}; }
+  }
   const executablePath = await browserExecutable();
   if (!executablePath) return {status:'browserMissing'};
   const directory = await mkdtemp(join(tmpdir(),'daymail-unsubscribe-'));
@@ -253,18 +262,28 @@ async function main(input) {
     await rm(directory, {recursive:true,force:true});
   };
   try {
-    if (!manual) {
+    if (!manual && !checking) {
       try { await runCodex(input.codex, ['login','status'], '', directory, 8000); }
       catch { return {status:'unavailable'}; }
     }
-    const { chromium } = await import('./playwright/driver/package/index.mjs');
-    proxy = await makeProxy();
-    browser = await chromium.launch({executablePath, headless: !manual, chromiumSandbox: true,
-      handleSIGINT:false, handleSIGHUP:false, handleSIGTERM:false,
-      proxy: {server: proxy.server, bypass:'<-loopback>'}, args:['--disable-quic','--disable-background-networking',
-        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--disable-extensions','--disable-sync']});
-    const context = await browser.newContext({acceptDownloads:false,serviceWorkers:'block',
-      storageState: manual ? input.resume?.storage : undefined, permissions:[]});
+    let chromium, context;
+    try { ({chromium} = await import('./playwright/driver/package/index.mjs')); }
+    catch { return {status:'helperMissing'}; }
+    try {
+      proxy = await makeProxy({offline:checking});
+      browser = await chromium.launch({executablePath, headless: !manual, chromiumSandbox: true,
+        ...(checking ? {timeout: 10000} : {}),
+        handleSIGINT:false, handleSIGHUP:false, handleSIGTERM:false,
+        proxy: {server: proxy.server, bypass:'<-loopback>'}, args:['--disable-quic','--disable-background-networking',
+          '--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--disable-extensions','--disable-sync']});
+      context = await browser.newContext({acceptDownloads:false,serviceWorkers:'block', offline:checking,
+        storageState: manual ? input.resume?.storage : undefined, permissions:[]});
+      if (checking) {
+        const page = await context.newPage();
+        const blank = await page.evaluate(() => location.href === 'about:blank');
+        return {status:blank ? 'ready' : 'launchFailed'};
+      }
+    } catch { return {status:'launchFailed'}; }
     await context.route('**/*', route => {
       const req = route.request();
       return publicURL(req.url()) && (manual || !['image','media','font'].includes(req.resourceType())) ?
@@ -298,7 +317,7 @@ async function main(input) {
   } finally { await stopWorker(); }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   // Closing the parent also closes the browser/driver. No site or model output goes to a log.
   for (const signal of ['SIGTERM','SIGHUP','SIGINT']) {
     process.once(signal, async () => { await stopWorker(); process.exit(1); });
@@ -314,7 +333,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (source.length > 200000) throw new Error('Invalid request');
     }
     const input = JSON.parse(source);
-    deadline = setTimeout(() => process.kill(process.pid, 'SIGTERM'), input.manual ? 660000 : 240000);
+    const timeout = input.operation === 'checkBrowser' ? 15000 : input.manual ? 660000 : 240000;
+    deadline = setTimeout(() => process.kill(process.pid, 'SIGTERM'), timeout);
     process.stdout.write(JSON.stringify(await main(input)));
   } catch { process.stdout.write('{"status":"needsUser"}'); }
   finally { clearInterval(monitor); clearTimeout(deadline); }

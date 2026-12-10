@@ -4,7 +4,6 @@ import Foundation
 import MailIntelligence
 import MailStore
 import MailTransportKit
-import UserNotifications
 
 public typealias ReplyTurn = MailIntelligence.ReplyTurn
 
@@ -57,8 +56,7 @@ extension MailClient {
     case .inbox: filter = .inbox
     case .accountInbox(let account):
       guard let uuid = UUID(uuidString: account) else {
-        state.messages = []
-        state.hasMore = false
+        publishPage([], hasMore: false)
         return
       }
       filter = .accountInbox(uuid)
@@ -70,13 +68,12 @@ extension MailClient {
     case .flagged: filter = .flagged
     case .folder(let account, let path):
       guard let uuid = UUID(uuidString: account) else {
-        state.messages = []
-        state.hasMore = false
+        publishPage([], hasMore: false)
         return
       }
       filter = .folder(uuid, path)
     case .drafts:
-      var remote = [MessageItem]()
+      var remote = [IndexedMessage]()
       let managed = Set(draftCopies.values.map(\.location))
       for account in state.accounts {
         guard account.settings.appleMailAccountID == nil,
@@ -85,16 +82,14 @@ extension MailClient {
         else { continue }
         let cached = try await repository.page(
           filter: .folder(uuid, folder), search: query, limit: limit + 1)
-        remote.append(contentsOf: cached.filter { !managed.contains($0.location) }.map(item))
+        remote.append(contentsOf: cached.filter { !managed.contains($0.location) })
       }
-      guard generation == listGeneration else { return }
-      state.serverDrafts = remote.sorted { $0.date > $1.date }
-      state.messages = []
-      state.hasMore = false
+      guard let drafts = try await pageItems(remote[...], generation: generation),
+            generation == listGeneration else { return }
+      publishPage([], hasMore: false, serverDrafts: drafts.sorted { $0.date > $1.date })
       return
     case .outbox:
-      state.messages = []
-      state.hasMore = false
+      publishPage([], hasMore: false)
       return
     }
     let count = limit, risk = listRisk, sort = listSort
@@ -112,17 +107,38 @@ extension MailClient {
         break
       }
     }
-    guard generation == listGeneration else { return }
+    guard let messages = try await pageItems(rows.prefix(count), generation: generation),
+          generation == listGeneration else { return }
     moreServerHeaders = missingHeaders
-    state.hasMore = rows.count > count || (missingHeaders && risk == nil)
-    state.messages = rows.prefix(count).map(item)
-    state.connectedSearchNote = missingHeaders
+    let hasMore = rows.count > count || (missingHeaders && risk == nil)
+    let note = missingHeaders
       ? (risk == nil ? "Showing indexed matches. Load more to check additional headers."
                      : "More matches are unindexed. Choose All risks to load their headers.")
       : nil
+    publishPage(messages, hasMore: hasMore, searchNote: note)
     if let anchor = state.selected?.id, selectionRequest == anchor {
       try await refreshConversation(anchorID: anchor, listRequest: generation)
     }
+  }
+
+  private func pageItems(_ rows: ArraySlice<IndexedMessage>, generation: Int) async throws -> [MessageItem]? {
+    guard generation == listGeneration else { return nil }
+    let headers = try await prepareHeaders(rows)
+    guard generation == listGeneration else { return nil }
+    return zip(headers, rows).map { applyingFilingRules(to: $0.0, record: $0.1) }
+  }
+
+  private func publishPage(_ messages: [MessageItem], hasMore: Bool, searchNote: String? = nil,
+                           serverDrafts: [MessageItem]? = nil) {
+    let drafts = serverDrafts ?? state.serverDrafts
+    guard messages != state.messages || hasMore != state.hasMore || searchNote != state.connectedSearchNote
+            || drafts != state.serverDrafts else { return }
+    var update = state
+    update.messages = messages
+    update.hasMore = hasMore
+    update.connectedSearchNote = searchNote
+    update.serverDrafts = drafts
+    state = update
   }
 
   func searchConnectedMailboxes() async throws {
@@ -166,7 +182,10 @@ extension MailClient {
     guard serverSearchRequest == request else { return }
     try await list()
     guard serverSearchRequest == request else { return }
-    state.status = "Searched local mail and \(targets.count) server mailboxes."
+    let summary = targets.count == 1 ? "Searched local mail and 1 server mailbox." :
+      "Searched local mail and \(targets.count) server mailboxes."
+    state.status = summary
+    if state.connectedSearchNote == nil { state.connectedSearchNote = summary }
   }
 
   /// Bound network work across every account together. The ordering is always
@@ -202,13 +221,39 @@ extension MailClient {
     guard serverSearchRequest == request else { return }
     serverMatches = updated
   }
-  func item(_ r: IndexedMessage) -> MessageItem {
-    let header = try? JSONDecoder().decode(MailHeader.self, from: r.header)
+  /// Mailbox pages and conversation timelines can both contain hundreds of encoded assessments.
+  @concurrent private func prepareHeaders(_ rows: ArraySlice<IndexedMessage>) async throws -> [MessageItem] {
+    let decoder = JSONDecoder()
+    return try rows.map { row in
+      try Task.checkCancellation()
+      return headerItem(row, decoder: decoder)
+    }
+  }
+
+  func item(_ row: IndexedMessage) -> MessageItem {
+    applyingFilingRules(to: headerItem(row, decoder: JSONDecoder()), record: row)
+  }
+
+  private func applyingFilingRules(to header: MessageItem, record: IndexedMessage) -> MessageItem {
+    guard !header.analysisSource.isEmpty else { return header }
+    var item = header
+    let destinations = Set(state.rules.filter {
+      $0.matches(record, senderAddress: header.senderAddress, category: header.category)
+    }.map(\.destination))
+    let existing = accounts[header.accountID]?.folders.first {
+      $0.caseInsensitiveCompare(header.category) == .orderedSame
+    }
+    item.proposedFolder = destinations.count == 1 ? destinations.first! : (existing ?? header.category)
+    return item
+  }
+
+  private nonisolated func headerItem(_ r: IndexedMessage, decoder: JSONDecoder) -> MessageItem {
+    let header = try? decoder.decode(MailHeader.self, from: r.header)
     var m = MessageItem()
     m.id = r.id
     m.accountID = r.location.account.uuidString
     m.folder = r.location.folder
-    m.conversationID = m.accountID + (r.isAnnoyanceHeld ? "/held/" : "/mail/") + r.thread
+    m.conversationID = r.readerConversationID
     m.conversationCount = r.conversationCount
     m.isConversationSent = r.isConversationSent
     m.sender = r.sender
@@ -218,10 +263,6 @@ extension MailClient {
     m.cc = header?.cc.joined(separator: ", ") ?? ""
     if r.isConversationSent {
       m.bccRecipients = header?.bcc?.joined(separator: ", ")
-    } else if let service = header?.authenticationService,
-              service == accounts[m.accountID]?.settings.trustedAuthService {
-      m.authenticatedSenderDomain = header?.authenticatedSenderDomain
-      m.domainAuthenticationService = service
     }
     m.subject = r.subject
     m.date = Date(timeIntervalSince1970: Double(r.timestamp))
@@ -238,28 +279,19 @@ extension MailClient {
     m.smartTags = r.needsRiskBackfill ? [] : r.smartTags
     m.analysisRevision = r.analysisRevision
     m.archiveExcluded = r.archiveExcluded
-    let a = assessment(r)
+    let a = assessment(r, decoder: decoder)
     if let result = a.result {
       m.risk = result.risk.rawValue
       m.importance = result.importance.rawValue
       let reviewReasons = result.hasOnlyRoutineFilingHold && m.riskBand == .safe ? [] : result.reviewReasons
       m.explanation = ([result.explanation] + reviewReasons).filter { !$0.isEmpty }.joined(separator: " ")
       m.category = result.category
-      let destinations = Set(
-        state.rules.filter {
-          $0.matches(r, senderAddress: Self.address(r.sender), category: result.category)
-        }.map(\.destination))
-      let existing = accounts[m.accountID]?.folders.first {
-        $0.caseInsensitiveCompare(result.category) == .orderedSame
-      }
-      m.proposedFolder =
-        destinations.count == 1 ? destinations.first! : (existing ?? result.category)
       m.analysisSource = result.source.rawValue
     }
     if a.correction != nil { m.explanation = "Your correction takes precedence. " + m.explanation }
     return m
   }
-  static func address(_ raw: String) -> String {
+  nonisolated static func address(_ raw: String) -> String {
     if let start = raw.lastIndex(of: "<"), let end = raw.lastIndex(of: ">"), start < end {
       return String(raw[raw.index(after: start)..<end])
     }
@@ -289,11 +321,17 @@ extension MailClient {
     }
     // Hydration can supply the first verified parent and merge two conversations.
     let latest = try await required(id)
-    let members = try await repository.conversationMembers(latest).map(item)
-    guard generation == selectionGeneration, let anchor = members.first(where: { $0.id == id }),
+    let members = try await readerHeaders(for: latest)
+    guard let anchor = members.first(where: { $0.id == id }) else { return }
+    guard generation == selectionGeneration,
           canDisplaySelection(id: id, held: anchor.isAnnoyanceHeld) else { return }
     state.conversation = members
     state.selected = applyingConversation(anchor, to: detail)
+    await refreshThreadSummaryProgress()
+    guard generation == selectionGeneration, selectionRequest == id else { return }
+    if environment.schedulesBackgroundWork, members.contains(where: { $0.logicalSummaryKey != nil && $0.savedMessageSummary == nil }) {
+      Task(priority: .utility) { await self.processAnalysis(mailSummaryLimit: 4) }
+    }
     if row.thread != latest.thread || state.messages.contains(where: {
       $0.id == id && ($0.conversationCount != members.count || $0.conversationID != anchor.conversationID)
     }) { try await list() }
@@ -304,16 +342,14 @@ extension MailClient {
     var result = member
     result.body = detail.body
     result.htmlBody = detail.htmlBody
+    result.inlineImages = detail.inlineImages
     result.bodyLoadError = detail.bodyLoadError
     result.bodyIssue = detail.bodyIssue
     if let issue = detail.bodyIssue {
       result.explanation = [member.explanation, issue].filter { !$0.isEmpty }.joined(separator: " ")
     }
     result.attachments = detail.attachments
-    if let domain = authenticatedDomain(for: detail), !member.isConversationSent {
-      result.authenticatedSenderDomain = domain
-      result.domainAuthenticationService = detail.domainAuthenticationService
-    }
+    if member.isConversationSent { result.bccRecipients = detail.bccRecipients ?? member.bccRecipients }
     result.isServerDraft = detail.isServerDraft
     result.unsubscribeListID = detail.unsubscribeListID
     result.unsubscribeRouteKey = detail.unsubscribeRouteKey
@@ -322,7 +358,7 @@ extension MailClient {
   }
 
   /// Replace only the header timeline during a sync or action. Each card loads its own body.
-  private func refreshConversation(anchorID: String, listRequest: Int) async throws {
+  func refreshConversation(anchorID: String, listRequest: Int) async throws {
     let generation = selectionGeneration
     let row = try await repository.message(anchorID)
     guard listRequest == listGeneration, generation == selectionGeneration, selectionRequest == anchorID else { return }
@@ -334,14 +370,48 @@ extension MailClient {
       return
     }
     guard canDisplaySelection(row) else { return }
-    let members = try await repository.conversationMembers(row).map(item)
+    let members = try await readerHeaders(for: row)
     guard listRequest == listGeneration, generation == selectionGeneration, selectionRequest == anchorID,
           let detail = state.selected, detail.id == anchorID,
           let anchor = members.first(where: { $0.id == anchorID }),
           canDisplaySelection(id: anchorID, held: anchor.isAnnoyanceHeld) else { return }
-    if members != state.conversation { state.conversation = members }
+    let membersChanged = members != state.conversation
+    if membersChanged {
+      if members.map(\.id) != state.conversation.map(\.id) || anchor.conversationID != detail.conversationID { state.summary = "" }
+      state.conversation = members
+    }
     let updated = applyingConversation(anchor, to: detail)
     if updated != detail { state.selected = updated }
+    if membersChanged || state.threadSummaryProgress == nil { await refreshThreadSummaryProgress() }
+  }
+
+  private func readerHeaders(for row: IndexedMessage) async throws -> [MessageItem] {
+    while true {
+      try Task.checkCancellation()
+      let revision = state.mailSummaryRevision
+      let snapshot = try await repository.readerConversation(row)
+      let headers = try await prepareHeaders(snapshot.members.map(\.message)[...])
+      // Publication or account edits can race the actor hop. Install one current snapshot.
+      guard revision == state.mailSummaryRevision else { continue }
+      return zip(headers, snapshot.members).map { prepared, entry in
+        var header = applyingFilingRules(to: prepared, record: entry.message)
+        header.savedMessageSummary = entry.summary
+        header.logicalSummaryKey = entry.summaryKey
+        if header.id == row.id {
+          header.savedConversationSummary = snapshot.anchorSummary?.conversation
+          header.conversationSummaryUpdating = snapshot.anchorSummary?.conversationPending
+          header.loadedSummaryRevision = revision
+        }
+        return header
+      }
+    }
+  }
+
+  func publishMessageSummary(_ summary: String, for row: IndexedMessage) {
+    guard let selected = state.selected, selected.conversationID == row.readerConversationID,
+          let index = state.conversation.firstIndex(where: { $0.logicalSummaryKey == row.logicalSummaryKey }) else { return }
+    state.conversation[index].savedMessageSummary = summary
+    if state.conversation[index].id == selected.id { state.selected?.savedMessageSummary = summary }
   }
 
   /// Fetch a visible card without replacing the selected mailbox row or the cited message.
@@ -356,6 +426,7 @@ extension MailClient {
     let detail = try await messageDetail(row)
     let latest = try await required(id)
     if latest.thread != row.thread || (!row.complete && latest.complete) { try await list() }
+    let prepared = await loadingSummaries(into: detail, from: latest)
     let currentAnchor = try await required(anchorID)
     try Task.checkCancellation()
     guard selectionRequest == anchorID, canDisplaySelection(currentAnchor),
@@ -366,9 +437,35 @@ extension MailClient {
     current.conversationID = member.conversationID
     current.conversationCount = member.conversationCount
     current.isConversationSent = member.isConversationSent
-    let result = applyingConversation(current, to: detail)
+    var result = applyingConversation(current, to: detail)
+    result.logicalSummaryKey = member.logicalSummaryKey
+    result.savedMessageSummary = member.savedMessageSummary
+    result.savedConversationSummary = prepared.savedConversationSummary
+    result.conversationSummaryUpdating = prepared.conversationSummaryUpdating
+    result.loadedSummaryRevision = prepared.loadedSummaryRevision
     if id == anchorID { state.selected = result }
     return result
+  }
+
+  private func loadingSummaries(into item: MessageItem, from row: IndexedMessage) async -> MessageItem {
+    let revision = state.mailSummaryRevision
+    guard let saved = try? await repository.cachedMailSummaries(for: row) else { return item }
+    var result = item
+    result.savedMessageSummary = saved.message
+    result.savedConversationSummary = saved.conversation
+    result.conversationSummaryUpdating = saved.conversationPending
+    result.loadedSummaryRevision = revision
+    return result
+  }
+
+  /// Refresh a visible card from SQLite when the background worker publishes a summary.
+  public func refreshedReaderSummaries(for message: MessageItem) async throws -> CachedMailSummaries? {
+    guard let repository, accounts[message.accountID] != nil,
+          let row = try await repository.message(message.id),
+          row.location.account.uuidString == message.accountID, row.readerConversationID == message.conversationID
+    else { return nil }
+    let saved = try await repository.cachedMailSummaries(for: row)
+    return accounts[message.accountID] != nil ? saved : nil
   }
 
   private func messageDetail(_ r: IndexedMessage) async throws -> MessageItem {
@@ -403,13 +500,11 @@ extension MailClient {
       && folderRole(r.location.folder, account: r.location.account.uuidString) == "drafts"
     m.body = remote.text
     m.htmlBody = remote.htmlBody
-    if !m.isConversationSent, let service = accounts[m.accountID]?.settings.trustedAuthService {
-      m.authenticatedSenderDomain = await Task.detached(priority: .userInitiated) {
-        remote.authenticatedSenderDomain(trusting: [service])
-      }.value
-      m.domainAuthenticationService = service
-    }
-    let unsubscribe = await Task.detached(priority: .userInitiated) { remote.unsubscribeOptions }.value
+    if m.isConversationSent, let bcc = remote.bcc { m.bccRecipients = bcc.joined(separator: ", ") }
+    let (unsubscribe, images) = await Task.detached(priority: .userInitiated) {
+      (remote.unsubscribeOptions, MessageCodec.inlineImages(in: remote))
+    }.value
+    m.inlineImages = images
     m.unsubscribeListID = unsubscribe.listID
     m.unsubscribeRouteKey = unsubscribe.routeKey
     m.unsubscribeAvailable = canUnsubscribe(latest, remote: remote, options: unsubscribe)
@@ -492,21 +587,9 @@ extension MailClient {
       }
     }
   }
-  func notify(_ r: IndexedMessage) async {
-    guard UserDefaults.standard.bool(forKey: "Daymail.alerts.enabled") else { return }
-    let center = UNUserNotificationCenter.current()
-    let settings = await center.notificationSettings()
-    guard settings.authorizationStatus == .authorized else { return }
-    guard let latest = await currentMessageForNotification(r) else { return }
-    let content = UNMutableNotificationContent()
-    content.title = latest.sender
-    content.body = latest.subject
-    try? await center.add(UNNotificationRequest(identifier: r.id, content: content, trigger: nil))
-  }
   // Rules and assessments can change while waiting for inference and notification authorization.
-  func currentMessageForNotification(_ candidate: IndexedMessage) async -> IndexedMessage? {
-    guard let latest = try? await repository.message(candidate.id), latest.location == candidate.location,
-      !latest.isAnnoyanceHeld else { return nil }
+  func currentMessageForNotification(_ id: String) async throws -> IndexedMessage? {
+    guard let latest = try await repository.message(id), !latest.isAnnoyanceHeld else { return nil }
     return latest
   }
   func summarize(_ id: String) async throws {
@@ -537,15 +620,16 @@ extension MailClient {
   }
 
   public func suggestReply(
-    to id: String, accountID: String, draftBody: String, turns: [ReplyTurn], instruction: String
+    to id: String, accountID: String, draftBody: String, turns: [ReplyTurn], instruction: String,
+    recipients: [String]? = nil
   ) async throws -> ReplySuggestion {
     try Task.checkCancellation()
     if !started { try await start() }
     let record = try await required(id)
-    guard record.location.account.uuidString == accountID, accounts[accountID] != nil else {
+    guard record.location.account.uuidString == accountID, let initialAccount = accounts[accountID]?.settings else {
       throw StoreError("Choose the original message’s account to suggest a reply.")
     }
-    let prompt = accounts[accountID]?.settings.replyBasePrompt
+    let prompt = initialAccount.replyBasePrompt
     let settings = aiSettings(for: [accountID])
     // Load the target first. Hydration can discover threading headers the index didn't have.
     try Task.checkCancellation()
@@ -574,10 +658,14 @@ extension MailClient {
     }
     let skippedHistory = previous.count - messages.count
     messages.append(target)
+    let notes = await savedReplyNotes(for: updated, recipients: recipients)
     let current: @MainActor @Sendable () -> Bool = { [weak self] in
       guard let self, let account = self.accounts[accountID] else { return false }
       let latest = self.aiSettings(for: [accountID])
-      return account.settings.replyBasePrompt == prompt && latest.mode == settings.mode
+      return account.settings.address == initialAccount.address
+        && account.settings.summaryBasePrompt == initialAccount.summaryBasePrompt
+        && account.settings.trustedAuthService == initialAccount.trustedAuthService
+        && account.settings.replyBasePrompt == prompt && latest.mode == settings.mode
         && (settings.mode != .hybrid || latest.cloudModel == settings.cloudModel)
     }
     try Task.checkCancellation()
@@ -585,7 +673,7 @@ extension MailClient {
       messages: messages, settings: settings,
       apiKey: apiKey(for: settings),
       authorizeCloud: authorization([accountID], for: settings, validWhen: current), basePrompt: prompt,
-      draftBody: draftBody, turns: turns, instruction: instruction)
+      draftBody: draftBody, turns: turns, instruction: instruction, savedNotes: notes)
     if settings.mode != .localOnly { try await refreshAI() }
     try Task.checkCancellation()
     guard current() else {
@@ -597,6 +685,44 @@ extension MailClient {
       notices.append("Some earlier messages were unavailable in the local cache and were left out of this suggestion.")
     }
     return ReplySuggestion(body: answer.text, notices: notices)
+  }
+
+  private func savedReplyNotes(for row: IndexedMessage, recipients: [String]?) async -> [SavedReplyNote] {
+    let cached = try? await repository.cachedMailSummaries(for: row)
+    var notes = [SavedReplyNote]()
+    if let summary = cached?.message {
+      notes.append(SavedReplyNote(.messageSummary, sourceID: row.id, text: summary,
+                                  sourceAuthor: row.isConversationSent ? .owner : .correspondent))
+    }
+    if let recap = cached?.conversationThroughMessage, recap != cached?.message {
+      notes.append(SavedReplyNote(.conversationSummary, sourceID: row.id, text: recap))
+    }
+    let account = row.location.account.uuidString
+    guard let owner = accounts[account]?.settings.address,
+          let header = try? JSONDecoder().decode(MailHeader.self, from: row.header) else { return notes }
+    let correspondents = Self.profileAddresses(row.isConversationSent ? header.to : [row.sender], excluding: owner)
+    let defaultRecipients = row.isConversationSent ? header.to : (header.replyTo.isEmpty ? [row.sender] : header.replyTo)
+    let audience = Self.profileAddresses(recipients ?? defaultRecipients, excluding: owner)
+    // A personal note belongs to a one-to-one reply. An edited To, Reply-To redirect or
+    // additional recipient must not import a different person's private correspondence.
+    guard audience.count == 1, let address = audience.first, correspondents.contains(address) else { return notes }
+    guard let interactions = try? await repository.earlierReplyInteractions(for: row, address: address, limit: 12)
+    else { return notes }
+    let direct = interactions.lazy.filter { interaction in
+      guard let data = interaction.recipientHeader, let source = try? JSONDecoder().decode(MailHeader.self, from: data)
+      else { return false }
+      let audience = Self.profileAddresses(source.to + source.cc + (source.bcc ?? []), excluding: owner)
+      if interaction.sent {
+        return audience == [address] && Self.profileAddresses(source.to, excluding: owner) == [address]
+      }
+      return audience.isEmpty && Self.profileAddresses(source.to, excluding: "").contains(owner.lowercased())
+    }
+    for interaction in direct.prefix(3).reversed() {
+      notes.append(SavedReplyNote(.contactInteraction, sourceID: interaction.messageID,
+                                  text: interaction.summary, date: interaction.date,
+                                  sourceAuthor: interaction.sent ? .owner : .correspondent))
+    }
+    return notes
   }
   func chat(_ q: String, account: String?, continuing: [String]) async throws {
     guard !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }

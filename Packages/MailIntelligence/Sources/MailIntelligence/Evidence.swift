@@ -12,6 +12,8 @@ struct PreparedEvidence: Codable, Sendable {
   var incomplete: Bool
   var replyAuthor: ReplyAuthor?
   var isReplyTarget: Bool?
+  var savedNoteKind: SavedReplyNote.Kind?
+  var sourceAuthor: ReplyAuthor?
   static let knownSignals = Set([
     "dmarc:pass", "dmarc:fail", "spf:pass", "spf:fail", "dkim:pass", "dkim:fail",
     "reply-to:mismatch", "link:mismatch",

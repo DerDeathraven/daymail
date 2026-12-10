@@ -1,17 +1,27 @@
 import Foundation
 
+public enum ArrivalAlertVerdict: Int, Sendable {
+  case awaitingAssessment = 0, ordinary = 1, important = 2
+}
+
 /// Storage contract for the mail service. The adapter serializes metadata, content,
 /// full-text queries, triage state and the durable action journal.
 public protocol MailRepository: Actor {
+  func promoteMailSummaries(for anchorID: String, held: Bool) throws -> Int
+  func mailSummaryQueueProgress(for anchorID: String, held: Bool, now: Date, cachedOnly: Bool) throws -> MailSummaryQueueProgress?
+  func nextPromotedMailSummary(now: Date, cachedOnly: Bool) throws -> MailSummaryWork?
+  func nextMailSummary(now: Date, cachedOnly: Bool, includeHistorical: Bool, readerMessageIDs: [String]) throws -> MailSummaryWork?
+  func finishMailSummary(_ work: MailSummaryWork, summary: String) throws -> Bool
+  func deferMailSummary(_ work: MailSummaryWork, until: Date) throws
+  func cachedMailSummaries(for row: IndexedMessage) throws -> CachedMailSummaries
   func profileIndexBatch(limit: Int) throws -> [ProfileIndexWork]
   func finishProfileIndex(_ work: ProfileIndexWork, participants: [ProfileParticipant]) throws -> Bool
   func nextProfileSummary(now: Date, cachedOnly: Bool) throws -> ProfileSummaryWork?
   func finishProfileSummary(_ work: ProfileSummaryWork, summary: String) throws -> Bool
   func deferProfileSummary(_ work: ProfileSummaryWork, until: Date) throws
   func refreshProfileStatistics(now: Date) throws -> Bool
-  func profileParticipants(messageID: String) throws -> [ProfileParticipant]
-  func contactProfile(account: UUID, address: String, messageID: String?, before: Date?,
-                      limit: Int) throws -> StoredContactProfile?
+  func contactProfile(account: UUID, address: String, messageID: String?, limit: Int) throws -> StoredContactProfile?
+  func earlierReplyInteractions(for target: IndexedMessage, address: String, limit: Int) throws -> [ProfileInteraction]
   func annoyanceRules() throws -> [AnnoyanceRule]
   func addAnnoyanceRule(_ rule: AnnoyanceRule) throws
   func addAnnoyanceRule(_ rule: AnnoyanceRule, recording change: JournalChange) throws
@@ -21,7 +31,13 @@ public protocol MailRepository: Actor {
   func value<T: Decodable & Sendable>(_ type: T.Type, bucket: String, key: String) throws -> T?
   func values<T: Decodable & Sendable>(_ type: T.Type, bucket: String) throws -> [T]
   func remove(bucket: String, key: String) throws
-  @discardableResult func upsert(_ record: IndexedMessage, body: Data?, text: String) throws
+  func pendingArrivalAlerts() throws -> [String]
+  func arrivalAlertsForDelivery(importantOnly: Bool) throws -> [String]
+  func arrivalAlertVerdict(_ id: String) throws -> ArrivalAlertVerdict?
+  func nextArrivalAlertAssessments(account: UUID?, heldOnly: Bool, limit: Int) throws -> [IndexedMessage]
+  func removeArrivalAlert(_ id: String) throws
+  func discardArrivalAlerts() throws
+  @discardableResult func upsert(_ record: IndexedMessage, body: Data?, text: String, enqueueAlert: Bool) throws
     -> String
   func body(_ id: String) throws -> Data?
   func message(_ id: String) throws -> IndexedMessage?
@@ -39,7 +55,8 @@ public protocol MailRepository: Actor {
   func analyze(_ id: String, result: Data, attention: Bool, review: Bool, riskBand: RiskBand?,
                smartTags: [SmartTag], revision: String?) throws
   func finishAnalysis(_ row: IndexedMessage, result: Data, attention: Bool, review: Bool,
-                      riskBand: RiskBand?, smartTags: [SmartTag], revision: String?, archive: Bool) throws -> Bool
+                      riskBand: RiskBand?, smartTags: [SmartTag], revision: String?, archive: Bool,
+                      arrivalImportant: Bool?) throws -> Bool
   func correctAssessment(_ row: IndexedMessage, result: Data, attention: Bool, review: Bool,
                          riskBand: RiskBand?, smartTags: [SmartTag]) throws -> Bool
   func backfillTags(_ id: String, previousAnalysis: Data?, tags: [SmartTag]) throws
@@ -59,6 +76,7 @@ public protocol MailRepository: Actor {
   func nextRequestedAnalysis() throws -> IndexedMessage?
   func thread(_ message: IndexedMessage) throws -> [IndexedMessage]
   func conversationMembers(_ anchor: IndexedMessage) throws -> [IndexedMessage]
+  func readerConversation(_ anchor: IndexedMessage) throws -> ReaderConversationSnapshot
   func conversationPage(filter: MailFilter, search: String, limit: Int, offset: Int,
                         risk: RiskBand?, sort: MailListOrder, serverMatches: [MailFolderMatch]) throws -> [IndexedMessage]
   func setConversationFolderRole(account: UUID, folder: String, sent: Bool, draft: Bool) throws
@@ -69,6 +87,23 @@ public protocol MailRepository: Actor {
 }
 
 extension MailRepository {
+  public func nextArrivalAlertAssessments(limit: Int) throws -> [IndexedMessage] {
+    try nextArrivalAlertAssessments(account: nil, heldOnly: false, limit: limit)
+  }
+
+  @discardableResult public func upsert(_ record: IndexedMessage, body: Data?, text: String) throws -> String {
+    try upsert(record, body: body, text: text, enqueueAlert: false)
+  }
+
+  public func finishAnalysis(_ row: IndexedMessage, result: Data, attention: Bool, review: Bool,
+                             riskBand: RiskBand?, smartTags: [SmartTag], revision: String?, archive: Bool) throws -> Bool {
+    try finishAnalysis(row, result: result, attention: attention, review: review, riskBand: riskBand,
+                       smartTags: smartTags, revision: revision, archive: archive, arrivalImportant: nil)
+  }
+
+  public func nextMailSummary(now: Date, cachedOnly: Bool, includeHistorical: Bool = true) throws -> MailSummaryWork? {
+    try nextMailSummary(now: now, cachedOnly: cachedOnly, includeHistorical: includeHistorical, readerMessageIDs: [])
+  }
   public func enrichConversationHeaders(_ id: String, at location: MailLocation, references: [String]) throws {
     try enrichConversationHeaders(id, at: location, references: references, draftFlag: nil)
   }

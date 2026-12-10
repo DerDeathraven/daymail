@@ -37,7 +37,7 @@ private struct ProfileFixture {
   }
 
   func profile(_ p: ProfileParticipant, at id: String? = nil) async throws -> StoredContactProfile? {
-    try await store.contactProfile(account: account, address: p.address, messageID: id, before: nil, limit: 50)
+    try await store.contactProfile(account: account, address: p.address, messageID: id, limit: 50)
   }
 }
 
@@ -159,7 +159,7 @@ private extension MessageStore {
     }, Unmanaged.passUnretained(capture).toOpaque())
     do {
       defer { sqlite3_trace_v2(db.handle, 0, nil, nil) }
-      _ = try contactProfile(account: account, address: address, messageID: messageID, before: nil, limit: 21)
+      _ = try contactProfile(account: account, address: address, messageID: messageID, limit: 21)
     }
     return try capture.statements.flatMap { sql in
       try db.query("EXPLAIN QUERY PLAN " + sql, []) { string($0, 3) }
@@ -177,7 +177,7 @@ private extension MessageStore {
         return counter.pointee <= 0 ? 1 : 0
       }, budget)
       defer { sqlite3_progress_handler(db.handle, 0, nil, nil) }
-      return try contactProfile(account: account, address: address, messageID: messageID, before: nil, limit: 21)
+      return try contactProfile(account: account, address: address, messageID: messageID, limit: 21)
     }
   }
 }
@@ -277,7 +277,7 @@ private extension MessageStore {
   let draft = try #require(updated.first { $0.message.id == archiveCopy })
   #expect(draft.message.isConversationDraft)
   #expect(try await f.store.finishProfileIndex(draft, participants: [f.person]))
-  #expect(try await f.store.profileParticipants(messageID: archiveCopy).isEmpty)
+  #expect(try await f.profile(f.person, at: archiveCopy) == nil)
   #expect(try await f.profile(f.person)?.history.first?.messageID == "m2")
 }
 

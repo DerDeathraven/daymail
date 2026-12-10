@@ -25,7 +25,7 @@ export function publicAddress(address) {
   return net.isIPv4(address) && !reserved.check(address, 'ipv4');
 }
 
-export async function makeProxy() {
+export async function makeProxy({offline = false} = {}) {
   const sockets = new Set();
   const proxy = http.createServer((_, res) => { res.writeHead(403); res.end(); });
   proxy.on('connection', socket => {
@@ -35,7 +35,7 @@ export async function makeProxy() {
   });
   proxy.on('connect', async (req, downstream, initial) => {
     try {
-      if (!/^[a-z0-9.-]+:443$/i.test(req.url) || !publicURL('https://' + req.url)) {
+      if (offline || !/^[a-z0-9.-]+:443$/i.test(req.url) || !publicURL('https://' + req.url)) {
         downstream.destroy(); return;
       }
       const hostname = req.url.slice(0, -4);

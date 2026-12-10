@@ -26,6 +26,8 @@ public struct SenderProfileItem: Sendable {
   public let statistics: SenderProfileStatistics?
   public let history: [SenderInteractionItem]
   public let hasMore: Bool
+  fileprivate let accountID: String
+  fileprivate let authenticationService, authenticatedDomain: String?
 }
 
 extension MailClient {
@@ -37,20 +39,20 @@ extension MailClient {
     }
   }
 
-  public func authenticatedDomain(for message: MessageItem) -> String? {
-    guard !message.isConversationSent, let service = message.domainAuthenticationService,
-          service == accounts[message.accountID]?.settings.trustedAuthService else { return nil }
-    return message.authenticatedSenderDomain
+  public func authenticatedDomain(for profile: SenderProfileItem) -> String? {
+    guard let service = profile.authenticationService,
+          service == accounts[profile.accountID]?.settings.trustedAuthService else { return nil }
+    return profile.authenticatedDomain
   }
 
   /// Profile reads are bounded and use only projections already written to the local store.
   public func senderProfile(accountID: String, address: String, selectedMessageID: String? = nil,
                             limit: Int = 20) async throws -> SenderProfileItem? {
-    guard let repository, let account = UUID(uuidString: accountID), accounts[accountID] != nil,
+    guard let repository, let account = UUID(uuidString: accountID), let settings = accounts[accountID]?.settings,
           let mailbox = AnnoyanceRule.senderAddress(address) else { return nil }
     let count = max(1, min(Int.max - 1, limit))
     guard let profile = try await repository.contactProfile(account: account, address: mailbox,
-            messageID: selectedMessageID, before: nil, limit: count + 1), accounts[accountID] != nil
+            messageID: selectedMessageID, limit: count + 1), accounts[accountID] != nil
     else { return nil }
     let person = profile.participant
     return SenderProfileItem(kind: person.kind, displayName: person.displayName, address: person.address,
@@ -61,25 +63,40 @@ extension MailClient {
       }, history: profile.history.prefix(count).map {
         SenderInteractionItem(sourceID: $0.messageID, conversationID: $0.thread, date: $0.date, isOutgoing: $0.sent,
                               summary: $0.summary, subject: $0.subject)
-      }, hasMore: profile.history.count > count)
+      }, hasMore: profile.history.count > count, accountID: accountID,
+      authenticationService: settings.trustedAuthService, authenticatedDomain: person.authenticatedDomain)
+  }
+
+  private func profileSourceRow(accountID: String, id: String) async throws -> IndexedMessage {
+    guard let repository, let account = UUID(uuidString: accountID), accounts[accountID] != nil,
+          let row = try await repository.message(id), row.location.account == account else {
+      throw StoreError("This source message is no longer available in the local cache.")
+    }
+    return row
+  }
+
+  /// Profile sheets can stay open while triage revises a message outside the selected conversation.
+  public func profileSourceRiskBand(accountID: String, id: String) async throws -> TriageBand? {
+    item(try await profileSourceRow(accountID: accountID, id: id)).riskBand
   }
 
   /// Open evidence without changing the mailbox selection, draft, or provider flags.
   public func profileSource(accountID: String, id: String) async throws -> MessageItem {
-    guard let repository, let account = UUID(uuidString: accountID), accounts[accountID] != nil,
-          let row = try await repository.message(id), row.location.account == account,
-          let data = try await repository.body(id) else {
+    let row = try await profileSourceRow(accountID: accountID, id: id)
+    guard let data = try await repository.body(id) else {
       throw StoreError("This source message is no longer available in the local cache.")
     }
-    let source = try await Task.detached(priority: .userInitiated) {
-      try PropertyListDecoder().decode(RemoteMessage.self, from: data)
+    let (body, html, images) = try await Task.detached(priority: .userInitiated) {
+      let source = try PropertyListDecoder().decode(RemoteMessage.self, from: data)
+      return (source.text, source.htmlBody, MessageCodec.inlineImages(in: source))
     }.value
     guard accounts[accountID] != nil, try await repository.message(id)?.location == row.location else {
       throw StoreError("This source message moved. Reopen its profile to see the current copy.")
     }
     var result = item(row)
-    result.body = source.text
-    result.htmlBody = source.htmlBody
+    result.body = body
+    result.htmlBody = html
+    result.inlineImages = images
     return result
   }
 }

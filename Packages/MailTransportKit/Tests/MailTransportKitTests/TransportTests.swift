@@ -36,6 +36,69 @@ import Testing
     #expect(message.attachments.first?.data == Data([0, 1, 2, 255]))
 }
 
+@Test func resolvesInlineImagesFromCachedMIMEWithinTheOwningMessage() throws {
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+    let source = """
+    From: sender@example.org
+    MIME-Version: 1.0
+    Content-Type: multipart/mixed; boundary=outer
+
+    --outer
+    Content-Type: multipart/related; boundary=related
+
+    --related
+    Content-Type: text/html; charset=utf-8
+
+    <img src="cid:Logo@example.org">
+    --related
+    Content-Type: image/png
+    Content-ID: <Logo@example.org>
+    Content-Disposition: inline
+    Content-Transfer-Encoding: base64
+
+    \(png)
+    --related--
+    --outer
+    Content-Type: application/octet-stream
+    Content-Disposition: attachment; filename=sample.bin
+    Content-ID: <binary@example.org>
+
+    Ordinary attachment
+    --outer
+    Content-Type: message/rfc822
+    Content-Disposition: attachment; filename=forward.eml
+
+    From: other@example.org
+    MIME-Version: 1.0
+    Content-Type: multipart/related; boundary=nested
+
+    --nested
+    Content-Type: text/html
+
+    <img src="cid:Logo@example.org"><img src="cid:nested@example.org">
+    --nested
+    Content-Type: image/png
+    Content-ID: <Logo@example.org>
+
+    Wrong logo
+    --nested
+    Content-Type: image/png
+    Content-ID: <nested@example.org>
+
+    Forwarded content
+    --nested--
+    --outer--
+    """
+    let message = try MessageCodec.parse(Data(source.replacingOccurrences(of: "\n", with: "\r\n").utf8))
+    let cached = try PropertyListEncoder().encode(message)
+    var restored = try PropertyListDecoder().decode(RemoteMessage.self, from: cached)
+    let expected = try #require(Data(base64Encoded: png))
+    #expect(MessageCodec.inlineImages(in: restored) == ["Logo@example.org": expected])
+    #expect(restored.attachments.map(\.name) == ["sample.bin", "forward.eml"])
+    restored.raw = nil
+    #expect(MessageCodec.inlineImages(in: restored).isEmpty)
+}
+
 @Test(arguments: ["\r\n", "\n"])
 func triagePreservesTheEnvelopeMailboxAndRecoversItsDisplayName(lineEnd: String) throws {
     let address = "dispatch@unrelated.example"

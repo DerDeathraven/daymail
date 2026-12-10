@@ -85,6 +85,19 @@ private struct ThreadFixture {
   try await f.store.analyze(prior.id, result: saved, attention: false, review: true)
   let db = try Database(f.database)
   try db.execute("""
+    DROP TRIGGER queueSummaryOnInsert;
+    DROP TRIGGER queueSummaryOnUpdate;
+    DROP TRIGGER summaryHeldInsert;
+    DROP TRIGGER summaryHeldDelete;
+    DROP TRIGGER summarySentFolderInserted;
+    DROP TRIGGER summarySentFolderChanged;
+    DROP TRIGGER summarySentCopies;
+    DROP TRIGGER summaryEnvelopeEdited;
+    DROP TRIGGER summaryBodyEdited;
+    DROP TRIGGER summaryPromptChanged;
+    DROP TABLE summary_sources;
+    DROP TABLE mail_summaries;
+    DROP TABLE summary_backfill;
     DROP TRIGGER updateProfileWork;
     DROP INDEX profileWire;
     DROP TRIGGER removeConversationTokens;
@@ -168,4 +181,31 @@ private struct ThreadFixture {
   try await f.store.setConversationFolderRole(account: f.account, folder: "Working", sent: false, draft: true)
   #expect(try await f.store.conversationMembers(first).map(\.id) == [first.id, local.id])
   #expect(try await f.store.conversationMembers(second).map(\.id) == [second.id])
+}
+
+@Test func newestPageKeepsBinaryThreadIdentityAndCountsOnlyMatchingPriority() async throws {
+  let f = try ThreadFixture()
+  defer { try? FileManager.default.removeItem(at: f.directory) }
+  let root = try await f.insert(1, wire: "a@example.test", folder: "Archive")
+  _ = try await f.insert(2, wire: "b@example.test", refs: ["a@example.test"])
+  _ = try await f.insert(3, wire: "c@example.test", refs: ["a@example.test"])
+  _ = try await f.insert(4, wire: "caf\u{00e9}@example.test")
+  _ = try await f.insert(5, wire: "cafe\u{0301}@example.test")
+  try await f.store.analyze(root.id, result: Data("{}".utf8), attention: true, review: false, riskBand: .safe)
+  let db = try Database(f.database)
+  try db.execute("UPDATE messages SET stamp=100")
+  let first = try await f.store.conversationPage(filter: .inbox, limit: 1)
+  #expect(first.map(\.id) == ["m2"])
+  #expect(first.first?.conversationCount == 3 && first.first?.isPriorityForList == false)
+  #expect(try await f.store.conversationPage(filter: .inbox, limit: 2, offset: 1).map(\.id) == ["m4", "m5"])
+  let all = try await f.store.conversationPage(filter: .all, limit: 3)
+  #expect(all.map(\.id) == ["m1", "m4", "m5"] && all.first?.isPriorityForList == true)
+  let matches = [
+    MailFolderMatch(account: f.account, folder: "Archive", matching: .init(validity: 9, uids: [1, 2])),
+    MailFolderMatch(account: f.account, folder: "INBOX", matching: .init(validity: 9, uids: [4, 4])),
+    MailFolderMatch(account: f.account, folder: "INBOX", matching: .init(validity: 10, uids: [5])),
+    MailFolderMatch(account: UUID(), folder: "INBOX", matching: .init(validity: 9, uids: [3])),
+  ]
+  let remote = try await f.store.conversationPage(filter: .all, search: "absent", serverMatches: matches)
+  #expect(remote.map(\.id) == ["m1", "m4"] && remote.first?.conversationCount == 3)
 }

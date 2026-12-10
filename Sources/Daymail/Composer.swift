@@ -69,8 +69,10 @@ struct Composer: View {
                                         iconButton("Hide profile", "xmark") { profileVisible = false }
                                     }.padding(.leading, 16).padding(.trailing, 10).frame(height: 44)
                                     Divider()
-                                    SenderProfilePanel(accountID: draft.accountID, addresses: profileAddresses, message: nil)
-                                        .id(draft.accountID)
+                                    ScrollView {
+                                        SenderProfilePanel(accountID: draft.accountID, addresses: profileAddresses, message: nil)
+                                            .id(draft.accountID)
+                                    }
                                 }
                             }
                         }.frame(width: min(340, max(282, geometry.size.width * 0.35)))

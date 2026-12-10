@@ -63,7 +63,14 @@ struct PrivacyFilter {
     rewrite revise shorter shorten longer concise brief warmer warm friendly friendlier formal informal professional polite direct tone style clarify ask thank thanks include remove add keep mention offer propose english german monday tuesday wednesday thursday friday saturday sunday
     neuformulieren umformulieren kürzer kürzen länger knapp kurz wärmer herzlich freundlicher freundlich formell informell sachlich höflich direkt ton stil fragen danke danken ergänzen entfernen erwähnen behalten anbieten vorschlagen englisch deutsch montag dienstag mittwoch donnerstag freitag samstag sonntag
     """.split(whereSeparator: \.isWhitespace).map(String.init))
-  static func safeText(_ source: String, aliases: Set<String> = [], writing: Bool = false) -> String {
+  // Keep the action and subject of a recruiting message intelligible after redaction.
+  // Only Codex reply evidence uses these generic terms. Names and identifiers are masked first.
+  private static let recruitingWords = Set("""
+    job jobs role roles position positions opening openings opportunity opportunities hiring hire hires hired recruitment recruiter recruiting candidate candidates applicant applicants application applications apply applying applied invites invited interested interest details company employer employment experience fit skills founding engineering engineer engineers product design software remote hybrid onsite salary compensation cost costs free more discuss discussion share learn description responsibilities steps
+    job jobs stelle stellen stellenangebot stellenangebote position positionen rolle rollen arbeitgeber unternehmen bewerbung bewerbungen bewerben bewirbt beworben bewerber bewerberin kandidat kandidatin einstellen einstellung interesse interessiert einzelheiten details erfahrung eignung fähigkeiten entwicklung entwickler entwicklerin software produkt design remote hybrid gehalt vergütung kosten kostenlos gebühren mehr besprechen aufgaben beschreibung schritte
+    """.split(whereSeparator: \.isWhitespace).map(String.init))
+  static func safeText(_ source: String, aliases: Set<String> = [], writing: Bool = false,
+                       replyEvidence: Bool = false) -> String {
     var text = source.precomposedStringWithCanonicalMapping
     for regex in masks {
       text = regex.stringByReplacingMatches(
@@ -82,6 +89,7 @@ struct PrivacyFilter {
     for range in ranges.reversed() { text.replaceSubrange(range, with: " ") }
     return text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter {
       words.contains($0) || aliases.contains($0) || (writing && writingWords.contains($0))
+        || (replyEvidence && recruitingWords.contains($0))
     }.prefix(1800).joined(separator: " ")
   }
   private static let suffixes: Set<String> = {
@@ -172,16 +180,22 @@ struct PrivacyFilter {
     let anonymizedReply = mode == .codex && task == .reply
     if anonymizedReply && redacted.containsReplyPlaceholder { throw IntelligenceError.unsafe }
     let excerpts: [[String: Any]] = try zip(redacted.excerpts, originals).map { excerpt, original in
-      let content = safeText(excerpt, aliases: aliases)
+      let content = safeText(excerpt, aliases: aliases, replyEvidence: anonymizedReply)
       if anonymizedReply && content.isEmpty { throw IntelligenceError.unsafe }
       var fields: [String: Any] = [
         "reference": original.reference, "content": content,
         "signals": original.signals, "incomplete": original.incomplete,
       ]
-      if !anonymizedReply { fields["domains"] = domains(in: original) }
+      if task == .emailRecap {
+        fields["replyAuthor"] = original.replyAuthor?.rawValue
+      } else if !anonymizedReply && original.savedNoteKind == nil {
+        fields["domains"] = domains(in: original)
+      }
       if task == .reply {
         fields["replyAuthor"] = original.replyAuthor?.rawValue
         fields["isReplyTarget"] = original.isReplyTarget
+        fields["savedNoteKind"] = original.savedNoteKind?.rawValue
+        fields["sourceAuthor"] = original.sourceAuthor?.rawValue
       }
       return fields
     }

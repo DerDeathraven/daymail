@@ -3,6 +3,8 @@ import MailStore
 import MailTransportKit
 
 extension MailClient {
+  private static let normalSyncInterval: Duration = .seconds(90)
+
   func transport(_ id: String) throws -> any MailTransport {
     if let service = transports[id] { return service }
     guard let a = accounts[id]?.settings, let uuid = UUID(uuidString: id) else {
@@ -82,12 +84,19 @@ extension MailClient {
     let prefix = id + "/"
     headerBacklogs = headerBacklogs.filter { !$0.hasPrefix(prefix) }
     flagCursor = flagCursor.filter { !$0.key.hasPrefix(prefix) }
+    lastSecondaryFolderCheck = lastSecondaryFolderCheck.filter { !$0.key.hasPrefix(prefix) }
     syncIssues = syncIssues.filter { !$0.key.hasPrefix(prefix) }
     secondaryFolderCursor[id] = nil
     lastFolderDiscovery[id] = nil
     lastProviderRequest[id] = nil
     discardSearchMailbox(uuid)
     accounts[id] = nil
+    if accounts.isEmpty {
+      timer?.cancel()
+      timer = nil
+      state.syncFailure = nil
+      state.status = ""
+    }
     transports[id] = nil
     try await repository.forgetAccount(uuid)
     // Forget local state without issuing remote deletes for a disconnected account.
@@ -153,6 +162,7 @@ extension MailClient {
         let key = id + "/" + old
         headerBacklogs.remove(key)
         flagCursor[key] = nil
+        lastSecondaryFolderCheck[key] = nil
         setSyncIssue(nil, account: id, operation: "cache/" + old)
         setSyncIssue(nil, account: id, operation: "headers/" + old)
       }
@@ -209,7 +219,7 @@ extension MailClient {
   }
 
   func scheduleNextSync(after delay: Duration) {
-    guard environment.schedulesBackgroundWork else { return }
+    guard environment.schedulesBackgroundWork, !accounts.isEmpty else { return }
     timer?.cancel()
     timer = Task { [weak self] in
       do { try await Task.sleep(for: delay) } catch { return }
@@ -222,6 +232,7 @@ extension MailClient {
   }
 
   func sync(manual: Bool = true) async throws {
+    guard !accounts.isEmpty else { return }
     if let syncTask {
       // A click during a background pass gets a provider check even when its inbox was already visited.
       if manual { manualSyncRequested = true }
@@ -239,20 +250,29 @@ extension MailClient {
         self.syncTask = nil
         self.state.busy = false
         self.state.syncProgress = nil
-        self.scheduleNextSync(after: self.headerBacklogs.isEmpty && !checkedAppleMail ? .seconds(90) : .seconds(5))
+        self.scheduleNextSync(after: self.headerBacklogs.isEmpty && !checkedAppleMail ? Self.normalSyncInterval : .seconds(5))
+        Task { await self.refreshThreadSummaryProgress() }
       }
-      repeat {
-        let isManual = self.manualSyncRequested
-        self.manualSyncRequested = false
-        let requestedProvider = try await self.syncPass(manual: isManual)
-        checkedAppleMail = checkedAppleMail || requestedProvider
-      } while self.manualSyncRequested
+      do {
+        repeat {
+          let isManual = self.manualSyncRequested
+          self.manualSyncRequested = false
+          let requestedProvider = try await self.syncPass(manual: isManual)
+          checkedAppleMail = checkedAppleMail || requestedProvider
+        } while self.manualSyncRequested
+        if self.state.syncFailure != nil { self.state.syncFailure = nil }
+      } catch {
+        self.state.syncFailure = error.localizedDescription
+        throw error
+      }
     }
     syncTask = task
+    await refreshThreadSummaryProgress()
     try await task.value
   }
 
   private func syncPass(manual: Bool) async throws -> Bool {
+    alertDeliveryFailed = false
     let mailboxes = state.accounts
     let passStarted = Date()
     var completed = 0
@@ -271,6 +291,7 @@ extension MailClient {
     for check in checks {
       if let slice = await check.value { inboxes[slice.account] = slice }
     }
+    try await retryPendingAlerts()
     try await list()
     for mailbox in mailboxes {
       try Task.checkCancellation()
@@ -297,13 +318,19 @@ extension MailClient {
       if let inbox = inboxes[id] { await maintainFolder(inbox) }
       let folders = accounts[id]?.folders ?? []
       let others = folders.filter { folderRole($0, account: id) != "inbox" }.sorted()
-      let count = min(2, others.count)
-      guard count > 0 else { continue }
+      guard !others.isEmpty else { continue }
       let start = (secondaryFolderCursor[id] ?? 0) % others.count
-      for offset in 0..<count {
-        if manualSyncRequested { break }
+      var checked = 0
+      for offset in others.indices {
+        if manualSyncRequested || checked == 2 { break }
         let position = (start + offset) % others.count
         let folder = others[position]
+        let key = id + "/" + folder
+        // A fast follow-up can advance an import without rescanning a recently checked folder.
+        if !manual, !headerBacklogs.contains(key), let lastCheck = lastSecondaryFolderCheck[key],
+           lastCheck.duration(to: .now) < Self.normalSyncInterval { continue }
+        checked += 1
+        lastSecondaryFolderCheck[key] = .now
         secondaryFolderCursor[id] = (position + 1) % others.count
         state.syncProgress = "Updating \(mailbox.settings.name) · \(folder)"
         do {
@@ -312,7 +339,7 @@ extension MailClient {
           }
           setSyncIssue(nil, account: id, operation: "headers/" + folder)
         } catch {
-          headerBacklogs.remove(id + "/" + folder)
+          headerBacklogs.remove(key)
           setSyncIssue(folder + " · " + error.localizedDescription, account: id, operation: "headers/" + folder)
         }
       }
@@ -332,7 +359,8 @@ extension MailClient {
       (mailboxes.isEmpty ? "" : headerBacklogs.isEmpty
         ? "Updated \(Date().formatted(date: .omitted, time: .shortened))"
         : "Inboxes checked · importing older mail")
-    Task { await self.processAnalysis(profileLimit: self.environment.schedulesBackgroundWork ? 1 : 0) }
+    let background = environment.schedulesBackgroundWork
+    Task { await self.processAnalysis(profileLimit: background ? 1 : 0, mailSummaryLimit: background ? 4 : 0) }
     if Set(accounts.keys) != Set(mailboxes.map(\.id)) { manualSyncRequested = true }
     return lastProviderRequest.values.contains { $0 >= passStarted }
   }
@@ -354,22 +382,39 @@ extension MailClient {
       // Resolve an interrupted move before comparing inbox identities. Its guard intentionally
       // protects both locations from reconciliation until recovery has verified the outcome.
       if try await hasPendingMove(id, folder: folder) {
+        if isAlertWorker { return nil }
         let folders = try await transport(id).folders()
         try await recoverMoves(id, folders: folders.map(\.name))
       }
       guard let inbox = try await syncHeaders(account: id, folder: folder) else { return nil }
       let checked = Date()
-      state.accountSync[id, default: .init()].lastInboxCheck = checked
-      state.accountSync[id, default: .init()].remainingInboxHeaders = inbox.remaining
+      var status = state.accountSync[id] ?? AccountSyncStatus()
+      status.lastInboxCheck = checked
+      status.remainingInboxHeaders = inbox.remaining
+      state.accountSync[id] = status
       await rememberInboxCheck(accountID: id, at: checked)
       setSyncIssue(nil, account: id, operation: "inbox")
-      watchInbox(id)
+      if !isAlertWorker { watchInbox(id) }
       return inbox
     } catch {
       headerBacklogs.remove(id + "/" + folder)
       setSyncIssue(error.localizedDescription, account: id, operation: "inbox")
       return nil
     }
+  }
+
+  func checkAlertInboxes() async {
+    let checks = accounts.values.map { mailbox in
+      Task { @MainActor in
+        if mailbox.settings.appleMailAccountID != nil && !self.mayCheckAppleMail() {
+          self.setSyncIssue("Allow the notification helper to access Apple Mail in System Settings.",
+                            account: mailbox.id, operation: "inbox")
+          return
+        }
+        _ = await self.checkInbox(mailbox, manual: false)
+      }
+    }
+    for check in checks { await check.value }
   }
 
   private func rememberInboxCheck(accountID: String, at date: Date) async {
@@ -383,9 +428,14 @@ extension MailClient {
 
   func setSyncIssue(_ issue: String?, account: String, operation: String) {
     let prefix = account + "/"
-    syncIssues[prefix + operation] = issue
-    state.accountSync[account, default: .init()].issue = syncIssues.filter { $0.key.hasPrefix(prefix) }
+    let key = prefix + operation
+    guard syncIssues[key] != issue else { return }
+    syncIssues[key] = issue
+    let visibleIssue = syncIssues.filter { $0.key.hasPrefix(prefix) }
       .sorted { $0.key < $1.key }.first?.value
+    if state.accountSync[account]?.issue != visibleIssue {
+      state.accountSync[account, default: .init()].issue = visibleIssue
+    }
   }
 
   private func watchInbox(_ id: String) {
@@ -414,6 +464,60 @@ extension MailClient {
     let remaining: Int
   }
 
+  struct FolderSyncPlan: Sendable {
+    let baseline: UInt32
+    let headers: [UInt32]
+    let pending: Int
+    let flags: [UInt32]
+    let nextOffset: Int
+  }
+
+  // Keep the full mailbox inventory on the generic executor. The UI actor only needs the
+  // next small header and flag pages, even when a provider returns hundreds of thousands of UIDs.
+  @concurrent static func planFolderSync(
+    _ inventory: FolderInventory, account: UUID, folder: String, repository: any MailRepository,
+    previous: ScopeMarker?, flagOffset: Int, linked: Bool, arrivalsOnly: Bool
+  ) async throws -> FolderSyncPlan {
+    let full = Set(inventory.uids)
+    let baseline: UInt32
+    if let previous, previous.validity == inventory.uidValidity { baseline = previous.highUID }
+    else { baseline = full.max() ?? 0 }
+    // Only the complete inventory is authoritative for deletion. Fetches are paged separately.
+    let known = try await repository.reconcile(account: account, folder: folder,
+                                               validity: inventory.uidValidity, uids: full)
+    try Task.checkCancellation()
+    let headerLimit = linked ? 64 : 128
+    if arrivalsOnly {
+      // The notification helper only fetches arrivals above this mailbox's original baseline.
+      let fresh = full.filter { $0 > baseline && !known.contains($0) }
+      return FolderSyncPlan(baseline: baseline, headers: Array(fresh.sorted(by: >).prefix(headerLimit)),
+                            pending: fresh.count, flags: [], nextOffset: 0)
+    }
+
+    let pending = full.count - known.count
+    let headerCount = min(pending, headerLimit)
+    let start = min(flagOffset, max(0, known.count - 1))
+    let end = min(start + (linked ? 32 : 128), known.count)
+    var headers = [UInt32](), flags = [UInt32]()
+    var skipped = 0
+    var previousUID: UInt32?
+    // Providers often return ordered UIDs. One adaptive sort preserves that advantage
+    // across the header and flag pages. Stop once both pages have been found.
+    for uid in inventory.uids.sorted(by: >) {
+      guard previousUID != uid else { continue }
+      previousUID = uid
+      if known.contains(uid) {
+        if skipped < start { skipped += 1 }
+        else if flags.count < end - start { flags.append(uid) }
+      } else if headers.count < headerCount {
+        headers.append(uid)
+      }
+      if flags.count == end - start && headers.count == headerCount { break }
+    }
+    return FolderSyncPlan(baseline: baseline, headers: headers, pending: pending, flags: flags,
+                          nextOffset: end == known.count ? 0 : end)
+  }
+
   private func syncHeaders(account: String, folder: String) async throws -> FolderSlice? {
     guard let uuid = UUID(uuidString: account) else { return nil }
     let server = try transport(account)
@@ -424,16 +528,13 @@ extension MailClient {
       headerBacklogs.remove(key)
       return nil
     }
-    let full = Set(inventory.uids)
     if let previous = markers[key], previous.validity != inventory.uidValidity {
       discardSearchMailbox(uuid, folder: folder)
     }
-    // Only the complete inventory is authoritative for deletion. Header fetching is independently paged.
-    let known = try await repository.reconcile(account: uuid, folder: folder,
-                                                validity: inventory.uidValidity, uids: full)
-    let highest = full.max() ?? 0
+    let plan = try await Self.planFolderSync(inventory, account: uuid, folder: folder, repository: repository,
+      previous: markers[key], flagOffset: flagCursor[key] ?? 0, linked: linked, arrivalsOnly: isAlertWorker)
     if markers[key]?.validity != inventory.uidValidity {
-      markers[key] = ScopeMarker(validity: inventory.uidValidity, highUID: highest,
+      markers[key] = ScopeMarker(validity: inventory.uidValidity, highUID: plan.baseline,
                                  linkedAt: linked ? Date() : nil)
       // Independent inbox checks may discover their baselines concurrently. Serialize full-map writes.
       let previousWrite = markerWrite
@@ -444,31 +545,29 @@ extension MailClient {
       markerWrite = write
       do { try await write.value } catch { markers[key] = nil; throw error }
     }
-    let baseline = markers[key]?.highUID ?? highest
-    let unseen = full.subtracting(known)
-    let batch = Array(unseen.sorted(by: >).prefix(linked ? 64 : 128))
-    var remaining = unseen.count
+    let baseline = plan.baseline
+    let batch = plan.headers
+    var remaining = plan.pending
     if !batch.isEmpty {
       try Task.checkCancellation()
       let messages = try await server.fetch(folder: folder, uidValidity: inventory.uidValidity, uids: batch, includeBody: false)
       for message in messages {
-        _ = try await cache(message, in: MailLocation(uuid, folder, inventory.uidValidity, message.uid),
-                            body: false, historical: message.uid <= baseline ||
-                              (markers[key]?.linkedAt.map { message.date < $0 } ?? false))
+        let historical = message.uid <= baseline || (markers[key]?.linkedAt.map { message.date < $0 } ?? false)
+        let enqueue = !historical && alertMode() != nil && folderRole(folder, account: account) == "inbox"
+        let id = try await cache(message, in: MailLocation(uuid, folder, inventory.uidValidity, message.uid),
+                                 body: false, historical: historical, enqueueAlert: enqueue)
+        if enqueue && alertMode() == .all { await deliverPendingAlert(id) }
       }
       // A vanished message may be absent from FETCH. A later complete inventory reconciles it.
       remaining -= messages.count
       if remaining > 0 && !messages.isEmpty { headerBacklogs.insert(key) }
       else { headerBacklogs.remove(key) }
-      try await list()
+      if !isAlertWorker { try await list() }
     } else { headerBacklogs.remove(key) }
 
-    let sorted = known.sorted(by: >)
-    let start = min(flagCursor[key] ?? 0, max(0, sorted.count - 1))
-    let end = min(start + (linked ? 32 : 128), sorted.count)
-    flagCursor[key] = end == sorted.count ? 0 : end
+    flagCursor[key] = plan.nextOffset
     return FolderSlice(account: account, folder: folder, validity: inventory.uidValidity,
-                       flags: Array(sorted[start..<end]), remaining: remaining)
+                       flags: plan.flags, remaining: remaining)
   }
 
   private func maintainFolder(_ slice: FolderSlice) async {
@@ -539,19 +638,14 @@ extension MailClient {
     if hadFailure { throw StoreError("A message could not be cached and will be retried.") }
   }
   @discardableResult func cache(
-    _ m: RemoteMessage, in location: MailLocation, body: Bool, historical: Bool, id: String = UUID().uuidString
+    _ m: RemoteMessage, in location: MailLocation, body: Bool, historical: Bool, id: String = UUID().uuidString,
+    enqueueAlert: Bool = false
   ) async throws -> String {
     var header = MailHeader(
       to: m.to, cc: m.cc, replyTo: m.replyTo, messageID: m.messageID, references: m.references)
     let role = folderRole(location.folder, account: location.account.uuidString)
     if role == "sent" {
       header.bcc = m.bcc
-    } else if let service = accounts[location.account.uuidString]?.settings.trustedAuthService,
-              !service.isEmpty {
-      header.authenticatedSenderDomain = await Task.detached(priority: .utility) {
-        m.authenticatedSenderDomain(trusting: [service])
-      }.value
-      if header.authenticatedSenderDomain != nil { header.authenticationService = service }
     }
     let thread =
       m.references.first ?? m.messageID ?? "\(location.folder)/\(location.validity)/\(location.uid)"
@@ -572,7 +666,8 @@ extension MailClient {
       ? try await Task.detached(priority: .utility) { try PropertyListEncoder().encode(m) }.value
       : nil
     let isReceipt = body ? try await stageUnsubscribeReceipt(m, location: location) : false
-    let id = try await repository.upsert(record, body: encoded, text: body ? m.text : "")
+    let id = try await repository.upsert(record, body: encoded, text: body ? m.text : "",
+                                         enqueueAlert: enqueueAlert && !record.isConversationDraft && !record.isConversationSent)
     if body, let row = try await repository.message(id), row.needsRiskBackfill {
       try await updateCachedRisk(row, message: m)
     }
@@ -594,7 +689,7 @@ extension MailClient {
     {
       try await applyCorrection(correction, to: id)
     }
-    if isReceipt { try await consumeUnsubscribeReceipt(m, id: id, location: location) }
+    if isReceipt && !isAlertWorker { try await consumeUnsubscribeReceipt(m, id: id, location: location) }
     return id
   }
 

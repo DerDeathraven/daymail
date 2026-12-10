@@ -67,7 +67,9 @@ func profileWorkerPublishesDailyCountsAndCrossThreadSources() async throws {
   #expect(person.kind == .person && person.detail == "Recruiter at Studio" && person.history.isEmpty)
   let publication = try #require(try await client.senderProfile(accountID: settings.id, address: newsletter, selectedMessageID: issue))
   #expect(publication.kind == .newsletter && publication.statistics?.received == 1)
-  #expect(try await client.repository.profileParticipants(messageID: duplicate).first?.authenticatedDomain == "studio.test")
+  let duplicateProfile = try #require(try await client.senderProfile(accountID: settings.id,
+    address: newsletter, selectedMessageID: duplicate))
+  #expect(client.authenticatedDomain(for: duplicateProfile) == "studio.test")
   _ = try await add(8, from: "Studio publication <weekly@studio.test>", to: [settings.address],
     subject: "Weekly digest", body: "Another edition.",
     raw: "From: weekly@studio.test\r\nList-ID: Weekly studio news <weekly.studio.test>\r\n\r\n")

@@ -39,8 +39,9 @@ if [[ "${BRIDGE_MAIL_FIXTURE:-0}" == 1 ]]; then
   # Metal shaders with the installed Xcode Metal toolchain.
   root="$PWD"
   project="$root/.build/mail-integration-package"
-  mkdir -p "$project/Sources/DaymailBridge" "$project/Tests/DaymailBridgeTests"
+  mkdir -p "$project/Sources/DaymailBridge" "$project/Sources/DaymailAlertSupport" "$project/Tests/DaymailBridgeTests"
   rsync -a --delete Sources/DaymailBridge/ "$project/Sources/DaymailBridge/"
+  rsync -a --delete Sources/DaymailAlertSupport/ "$project/Sources/DaymailAlertSupport/"
   rsync -a --delete Tests/DaymailBridgeTests/ "$project/Tests/DaymailBridgeTests/"
   rsync -a Package.resolved "$project/"
   python3 - "$root" "$project" <<'PYTHON'
@@ -60,7 +61,7 @@ PYTHON
   if [[ -n "${MAIL_AI_MODEL_CACHE:-}" ]]; then
     export TEST_RUNNER_BRIDGE_MAIL_MODEL_CACHE="$MAIL_AI_MODEL_CACHE"
   fi
-  TEST_RUNNER_BRIDGE_MAIL_FIXTURE=1 TEST_RUNNER_BRIDGE_MAIL_FIXTURE_DIRECTORY="$fixture_dir" xcodebuild -scheme DaymailBridge \
+  TEST_RUNNER_BRIDGE_MAIL_FIXTURE=1 TEST_RUNNER_BRIDGE_MAIL_FIXTURE_DIRECTORY="$fixture_dir" xcodebuild -scheme DaymailBridge-Package \
     -destination platform=macOS,arch=arm64 -derivedDataPath "$root/.build/integration" \
     -clonedSourcePackagesDirPath "$root/.build/xcode-packages" -onlyUsePackageVersionsFromResolvedFile \
     -parallel-testing-enabled NO -jobs 4 test | tee "$fixture_dir/tests.log"

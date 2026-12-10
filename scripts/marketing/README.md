@@ -1,25 +1,29 @@
 # Daymail promotional screenshots
 
-The three 1600 × 1000 WebP files in `docs/marketing/` show details from native macOS views. All people, addresses, messages and reply suggestions come from the offline fixtures in `Tests/DaymailRenderingTests/ScreenTests.swift`. The artwork enlarges individual panels and adds a headline outside the app.
+The seven WebPs in `docs/marketing/` use native macOS views and fictional mail. The **1600 × 1640 reader sidebar poster** shows the current per-email reader in one continuous image. It uses a short masthead so the selected email, correspondent history and numbered message summaries stay in view. Display it at its intrinsic aspect ratio.
+
+The six earlier gallery stills measure 1600 × 1000. Their source was an earlier local working tree. In particular, `daymail-conversation.webp` depicts the earlier whole-thread recap. Conversation, contact history, reply and the current sidebar follow the same fictional print job with Iris Vale at Alder Press.
 
 | Asset | Suggested alt text |
 | --- | --- |
-| `daymail-triage.webp` | Daymail flags a fictional parcel notice and explains that its sender domain and redelivery link suggest impersonation. |
-| `daymail-conversation.webp` | A six-message conversation map shows sent and received messages beside the selected exchange. |
-| `daymail-reply.webp` | The reply assistant turns a request for a shorter answer into a Thursday meeting suggestion with an Insert Reply button. |
+| `daymail-annoyance.webp` | The Annoyance List offers sender and domain rules. A message titled “Weekend offers” is marked as held by the list. |
+| `daymail-unsubscribe.webp` | Studio Dispatch shows an Unsubscribe button. The request status says it is waiting for confirmation from the publisher. |
+| `daymail-triage.webp` | Daymail flags a parcel notice and explains that its sender domain and redelivery link suggest impersonation. |
+| `daymail-conversation.webp` | Iris’s Friday press slot conversation appears with a saved recap in the reader sidebar. |
+| `daymail-contact.webp` | Iris’s contact history links to her earlier message about the uncoated moss-green cover. |
+| `daymail-reply.webp` | A suggested reply to Iris draws on previous exchanges to confirm the six-page PDF and cover stock. |
+| `daymail-sidebar.webp` | A selected email from Iris Vale sits beside her contact details, earlier exchanges and a numbered list of sent and received messages with a summary for each email. |
 
-## Regenerate
+## Refresh the current sidebar poster
 
-From the repository root on Apple silicon with the project's Xcode toolchain, run the three native fixtures. `DaymailRendering` hosts the views directly. These tests use fictional mail and never start the production app. The second command needs Python 3 and Pillow with WebP support. Use an English macOS test environment for the English campaign.
+Run the native fixture from the repository root on Apple silicon with the project's Xcode toolchain. `DaymailRendering` hosts the views directly. The fixture uses fictional mail, renders in Dark Aqua and writes PNGs into the build directory. Use an English macOS test environment for the English campaign. The poster generator requires Python 3 and Pillow with WebP support.
 
 ```sh
 export TEST_RUNNER_DAYMAIL_TEST_ARTIFACTS="$PWD/build/marketing-fixtures"
 xcodebuild test -project Daymail.xcodeproj -scheme DaymailRendering \
   -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO \
-  -only-testing:DaymailRenderingTests/ScreenTests/testRiskFiltersAndCollapsedWarningsRenderInBothAppearances \
-  -only-testing:DaymailRenderingTests/ScreenTests/testConversationMapJumpsToTheSentCardAndPreservesTheMailboxSelection \
-  -only-testing:DaymailRenderingTests/ScreenTests/testAccountContextSettingsAndReplyComposerRender
-python3 scripts/marketing/compose.py "$TEST_RUNNER_DAYMAIL_TEST_ARTIFACTS"
+  -only-testing:DaymailRenderingTests/ScreenTests/testPrintProofContextCampaignScreens
+python3 scripts/marketing/compose.py "$TEST_RUNNER_DAYMAIL_TEST_ARTIFACTS" --only sidebar
 ```
 
-Inspect all three images after UI changes. The crop coordinates in `compose.py` use native macOS points and scale with the capture resolution.
+The `--only sidebar` command reads `Press proof complete sidebar dark.png` and writes only the current sidebar poster. Inspect it at full size and at the gallery's mobile width. The earlier stills use their corresponding historical PNG captures; the generator's other `--only` choices can render individual historical assets from those inputs.

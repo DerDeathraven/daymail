@@ -42,6 +42,9 @@ if [[ "$mode" == --release ]]; then
   if [[ -n "${DAYMAIL_SIGNING_KEYCHAIN:-}" ]]; then flags+=(--keychain "$DAYMAIL_SIGNING_KEYCHAIN"); fi
 fi
 node="$worker/playwright/driver/node"
+mail_service="$app/Contents/Library/LoginItems/DaymailMailService.app"
+[[ -x "$mail_service/Contents/MacOS/DaymailMailService" ]]
+codesign --force --options runtime "${flags[@]}" --sign "$identity" --entitlements "$root/DaymailMailService.entitlements" "$mail_service"
 codesign --force --options runtime "${flags[@]}" --sign "$identity" --entitlements "$root/scripts/release/node.entitlements" "$node"
 codesign --force --options runtime "${flags[@]}" --sign "$identity" --entitlements "$root/Daymail.entitlements" "$app"
 codesign --verify --strict "$node"
@@ -74,6 +77,7 @@ installed_worker="$installed/Contents/Resources/NewsletterBrowser"
 [[ ! -e "$installed_worker/chrome-mac-arm64" ]]
 codesign --verify --deep --strict "$installed"
 codesign --verify --strict "$installed_worker/playwright/driver/node"
+codesign --verify --deep --strict "$installed/Contents/Library/LoginItems/DaymailMailService.app"
 DAYMAIL_TEST_BROWSER="$installed_worker" "$installed_worker/playwright/driver/node" --test "$root/scripts/unsubscribe/worker.test.mjs"
 if [[ "$mode" == --release ]]; then spctl --assess --type execute "$installed"; fi
 hdiutil detach "$mount" -quiet

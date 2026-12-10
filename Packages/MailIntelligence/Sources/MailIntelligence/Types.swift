@@ -24,6 +24,22 @@ public struct EvidenceAttachment: Sendable {
 public enum ReplyAuthor: String, Codable, Sendable {
   case owner, correspondent
 }
+
+public struct SavedReplyNote: Sendable {
+  public enum Kind: String, Codable, Sendable { case messageSummary, conversationSummary, contactInteraction }
+  public let kind: Kind
+  public let sourceID, text: String
+  public let date: Date?
+  public let sourceAuthor: ReplyAuthor?
+
+  public init(_ kind: Kind, sourceID: String, text: String, date: Date? = nil, sourceAuthor: ReplyAuthor? = nil) {
+    self.kind = kind
+    self.sourceID = sourceID
+    self.text = text
+    self.date = date
+    self.sourceAuthor = sourceAuthor
+  }
+}
 public struct MessageEvidence: Sendable {
   public let id, sender, subject, body: String
   public let attachments: [EvidenceAttachment]

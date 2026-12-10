@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "7A2A10F247260EE008A47114D888A12F"
+               BlueprintIdentifier = "9BF7EAA66047CDAF32C2CBCF11CC8DCD"
                BuildableName = "DaymailRenderingTests.xctest"
                BlueprintName = "DaymailRenderingTests"
                ReferencedContainer = "container:Daymail.xcodeproj">
@@ -32,7 +32,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "7A2A10F247260EE008A47114D888A12F"
+               BlueprintIdentifier = "9BF7EAA66047CDAF32C2CBCF11CC8DCD"
                BuildableName = "DaymailRenderingTests.xctest"
                BlueprintName = "DaymailRenderingTests"
                ReferencedContainer = "container:Daymail.xcodeproj">

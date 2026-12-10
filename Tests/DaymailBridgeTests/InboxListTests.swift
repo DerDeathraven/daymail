@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MailStore
 import Testing
@@ -72,9 +73,14 @@ func connectedBodyMatchesKeepTheirMailboxRiskAndOrderAcrossPages() async throws 
   #expect(Array(client.state.messages.prefix(2).map(\.id)) == [important, scam])
   try await client.perform(.list(scope, query: "caseword", more: false, sort: .importantFirst))
   #expect(client.state.messages.first?.id == important && client.state.messages.first?.isPriorityForList == true)
+  var pageUpdates = 0
+  let observation = client.objectWillChange.sink { pageUpdates += 1 }
   try await client.list() // Ordinary sync/analysis refresh preserves active body-only hits.
+  #expect(pageUpdates == 0)
   #expect(client.state.messages.first?.id == important && client.state.hasMore)
   try await client.perform(.list(scope, query: "caseword", more: true, sort: .importantFirst))
+  observation.cancel()
+  #expect(pageUpdates == 1)
   #expect(client.state.messages.count == 200)
   #expect(client.state.messages.allSatisfy { $0.accountID == work.id })
   #expect(await provider.searches == ["Work/INBOX"])
@@ -91,6 +97,7 @@ func connectedBodyMatchesKeepTheirMailboxRiskAndOrderAcrossPages() async throws 
   #expect(client.state.messages.isEmpty && client.state.connectedSearchNote == nil)
   try await client.perform(.searchServer)
   #expect(!client.state.messages.isEmpty)
+  #expect(client.state.connectedSearchNote == "Searched local mail and 1 server mailbox.")
   try await client.perform(.removeAccount(work.id))
   #expect(client.serverMatches.isEmpty && client.state.messages.isEmpty && !client.state.hasMore)
 }
@@ -132,7 +139,7 @@ func annoyanceListSeparatesArrivalsAndKeepsImportantMailFromTheSameSender() asyn
   try await client.perform(.addAnnoyanceRule(.domain, "studio.example"))
   let annoyance = try #require(client.state.annoyanceRules.first)
   #expect(client.state.messages.isEmpty && client.state.selected == nil)
-  #expect(await client.currentMessageForNotification(prior) == nil)
+  #expect(try await client.currentMessageForNotification(prior.id) == nil)
   let held = try await client.required(promo)
   #expect(client.explicitRule(for: held) == nil)
   let due = try await arrival(2, "Your appointment changed")
@@ -153,7 +160,7 @@ func annoyanceListSeparatesArrivalsAndKeepsImportantMailFromTheSameSender() asyn
   #expect(client.state.selected?.smartTags == [.important])
   #expect(client.state.conversation.map(\.id) == [due])
   let released = try await client.required(due)
-  #expect(await client.currentMessageForNotification(released)?.id == due)
+  #expect(try await client.currentMessageForNotification(released.id)?.id == due)
   let restarted = makeClient()
   try await restarted.perform(.start)
   #expect(restarted.state.annoyanceRules == [annoyance])

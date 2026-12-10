@@ -49,7 +49,7 @@ extension MailClient {
     let published = try await repository.refreshProfileStatistics(now: now)
     if changed || published { state.profileRevision &+= 1 }
     if changed, environment.schedulesBackgroundWork, batch.contains(where: { !$0.message.historical }) {
-      Task(priority: .utility) { await self.processAnalysis(profileLimit: 2) }
+      Task(priority: .utility) { await self.processAnalysis(profileLimit: 2, mailSummaryLimit: 4) }
     }
     return batch.count
   }
@@ -73,13 +73,7 @@ extension MailClient {
     guard let address = AnnoyanceRule.senderAddress(from), address != AnnoyanceRule.senderAddress(owner) else { return [] }
     let name = profileName(address: address, fields: [from])
     let service = settings.trustedAuthService?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let domain: String?
-    if let remote, !service.isEmpty {
-      domain = remote.authenticatedSenderDomain(trusting: [service])
-    } else {
-      domain = !service.isEmpty && header?.authenticationService == settings.trustedAuthService
-        ? header?.authenticatedSenderDomain : nil
-    }
+    let domain = service.isEmpty ? nil : remote?.authenticatedSenderDomain(trusting: [service])
     let kind = profileKind(address: address, row: row, remote: remote, header: header)
     var detail = signatureDetail(body: remote?.text ?? "", name: name)
     if kind != .person, let description = remote?.profileListDescription,

@@ -206,7 +206,7 @@ public actor MessageStore: MailRepository {
     try database.execute("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
     try database.transaction {
       let version = try database.query("PRAGMA user_version", []) { sqlite3_column_int($0, 0) }.first ?? 0
-      guard version <= 8 else { throw StoreError("This mail cache requires a newer version of Daymail.") }
+      guard version <= 11 else { throw StoreError("This mail cache requires a newer version of Daymail.") }
       if version == 0 { try database.execute(Self.versionOneSchema) }
       if version < 2 {
         try database.execute(Self.versionTwoMigration)
@@ -262,7 +262,12 @@ public actor MessageStore: MailRepository {
           """)
       }
       if version < 8 { try Self.migrateProfiles(database) }
+      if version < 9 { try Self.migrateMailSummaries(database) }
+      if version < 11 { try Self.migrateSummaryPriority(database) }
       try database.execute("""
+        CREATE TABLE IF NOT EXISTS arrival_alerts(
+          id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+          verdict INTEGER NOT NULL DEFAULT 0 CHECK(verdict IN (0,1,2)));
         CREATE INDEX IF NOT EXISTS bodyDownloads ON messages(account,folder,historical,stamp DESC,uid DESC)
         WHERE complete=0;
         CREATE INDEX IF NOT EXISTS accountArchiveRevision
@@ -333,7 +338,7 @@ public actor MessageStore: MailRepository {
   }
 
   // Repeated fetches preserve the local identity, user correction and original backfill status.
-  @discardableResult public func upsert(_ record: IndexedMessage, body: Data?, text: String) throws
+  @discardableResult public func upsert(_ record: IndexedMessage, body: Data?, text: String, enqueueAlert: Bool = false) throws
     -> String
   {
     try db.transaction {
@@ -363,6 +368,9 @@ public actor MessageStore: MailRepository {
             .bytes(record.header), .number(1), .number(0), .number(0), .number(record.archiveExcluded ? 1 : 0),
           ])
         try indexAnnoyanceRules(id: id, sender: record.sender)
+        if enqueueAlert && !record.historical {
+          try db.run("INSERT INTO arrival_alerts(id) VALUES(?)", [.text(id)])
+        }
       }
       let sent = record.isConversationSent || old?.isConversationSent == true
       let flag = record.conversationDraftFlag ?? old?.conversationDraftFlag ?? false
@@ -397,6 +405,35 @@ public actor MessageStore: MailRepository {
       }
       return id
     }
+  }
+
+  public func pendingArrivalAlerts() throws -> [String] {
+    try db.query("SELECT id FROM arrival_alerts ORDER BY rowid", []) { string($0, 0) }
+  }
+  public func arrivalAlertsForDelivery(importantOnly: Bool) throws -> [String] {
+    if importantOnly {
+      return try db.query("SELECT id FROM arrival_alerts WHERE verdict<>0 ORDER BY rowid", []) { string($0, 0) }
+    }
+    return try db.query("""
+      SELECT arrival_alerts.id FROM arrival_alerts JOIN messages ON messages.id=arrival_alerts.id
+      WHERE verdict<>0 OR (\(Self.annoyanceDispositionSQL))<>1 ORDER BY arrival_alerts.rowid
+      """, []) { string($0, 0) }
+  }
+  public func arrivalAlertVerdict(_ id: String) throws -> ArrivalAlertVerdict? {
+    let value = try db.query("SELECT verdict FROM arrival_alerts WHERE id=?", [.text(id)]) { Int(sqlite3_column_int($0, 0)) }.first
+    return value.flatMap(ArrivalAlertVerdict.init(rawValue:))
+  }
+  public func nextArrivalAlertAssessments(account: UUID?, heldOnly: Bool, limit: Int) throws -> [IndexedMessage] {
+    var clause = "id IN (SELECT id FROM arrival_alerts WHERE verdict=0) AND archive_after<=unixepoch() AND requested=0"
+    if account != nil { clause += " AND account=?" }
+    if heldOnly { clause += " AND (" + Self.annoyanceDispositionSQL + ")=1" }
+    return try select(clause, account.map { [.text($0.uuidString)] } ?? [], limit: limit)
+  }
+  public func removeArrivalAlert(_ id: String) throws {
+    try db.run("DELETE FROM arrival_alerts WHERE id=?", [.text(id)])
+  }
+  public func discardArrivalAlerts() throws {
+    try db.run("DELETE FROM arrival_alerts", [])
   }
 
   public func body(_ id: String) throws -> Data? {
@@ -434,6 +471,7 @@ public actor MessageStore: MailRepository {
       guard sqlite3_changes(db.handle) == 1 else {
         throw StoreError("This message changed location. Refresh the mailbox.")
       }
+      try removeArrivalAlert(id)
       try updateMovedConversation(id, from: from, to: to)
     }
   }
@@ -512,12 +550,22 @@ public actor MessageStore: MailRepository {
     """
 
   public func finishAnalysis(_ row: IndexedMessage, result: Data, attention: Bool, review: Bool,
-                             riskBand: RiskBand?, smartTags: [SmartTag], revision: String?, archive: Bool) throws -> Bool {
+                             riskBand: RiskBand?, smartTags: [SmartTag], revision: String?, archive: Bool,
+                             arrivalImportant: Bool? = nil) throws -> Bool {
     let eligibility = archive ? " AND archive_excluded=0 AND requested=0" : ""
-    try db.run(Self.updateAnalysis + Self.matchesSnapshot + " AND complete=1" + eligibility,
-      assessmentValues(result: result, attention: attention, review: review, riskBand: riskBand)
-        + [.number(SmartTag.mask(smartTags, for: result)), revision.map(Cell.text) ?? .null] + row.assessmentSnapshot)
-    return sqlite3_changes(db.handle) == 1
+    return try db.transaction {
+      try db.run(Self.updateAnalysis + Self.matchesSnapshot + " AND complete=1" + eligibility,
+        assessmentValues(result: result, attention: attention, review: review, riskBand: riskBand)
+          + [.number(SmartTag.mask(smartTags, for: result)), revision.map(Cell.text) ?? .null] + row.assessmentSnapshot)
+      guard sqlite3_changes(db.handle) == 1 else { return false }
+      if let arrivalImportant {
+        try db.run("UPDATE arrival_alerts SET verdict=? WHERE id=? AND verdict=0",
+                   [.number(arrivalImportant ? 2 : 1), .text(row.id)])
+      } else if archive || row.analysisRequested {
+        try removeArrivalAlert(row.id)
+      }
+      return true
+    }
   }
 
   public func correctAssessment(_ row: IndexedMessage, result: Data, attention: Bool, review: Bool,
@@ -528,11 +576,15 @@ public actor MessageStore: MailRepository {
         smart_tags=CASE WHEN (?4 IS NULL OR ?4='safe') AND complete=1 AND pending=0 AND archive_excluded=0
           THEN ?5 ELSE 0 END
       """
-    try db.run(update + Self.matchesSnapshot,
-      [.bytes(result), .number(attention ? 1 : 0), .number(review ? 1 : 0),
-       riskBand.map { .text($0.rawValue) } ?? .null, .number(SmartTag.mask(smartTags, for: result))]
-       + row.assessmentSnapshot)
-    return sqlite3_changes(db.handle) == 1
+    return try db.transaction {
+      try db.run(update + Self.matchesSnapshot,
+        [.bytes(result), .number(attention ? 1 : 0), .number(review ? 1 : 0),
+         riskBand.map { .text($0.rawValue) } ?? .null, .number(SmartTag.mask(smartTags, for: result))]
+          + row.assessmentSnapshot)
+      guard sqlite3_changes(db.handle) == 1 else { return false }
+      try removeArrivalAlert(row.id)
+      return true
+    }
   }
 
   public func backfillTags(_ id: String, previousAnalysis: Data?, tags: [SmartTag]) throws {
@@ -648,12 +700,15 @@ public actor MessageStore: MailRepository {
      riskBand.map { .text($0.rawValue) } ?? .null, .number(Self.riskPolicyVersion)]
   }
   public func queueAnalysis(_ id: String) throws {
-    try db.run(
-      """
-      UPDATE messages SET pending=complete,requested=complete,risk_band=CASE WHEN risk_band='safe' THEN NULL ELSE risk_band END,
-        smart_tags=0,tags_current=0,archive_after=0 WHERE id=?
-      """,
-      [.text(id)])
+    try db.transaction {
+      try db.run(
+        """
+        UPDATE messages SET pending=complete,requested=complete,risk_band=CASE WHEN risk_band='safe' THEN NULL ELSE risk_band END,
+          smart_tags=0,tags_current=0,archive_after=0 WHERE id=?
+        """,
+        [.text(id)])
+      try removeArrivalAlert(id)
+    }
   }
   public func nextAnalysis() throws -> IndexedMessage? {
     try select("pending=1 AND (archive_excluded=0 OR requested=1) AND archive_after<=?",
@@ -825,47 +880,50 @@ public actor MessageStore: MailRepository {
     limit: Int, offset: Int = 0
   ) throws -> [IndexedMessage] {
     try db.query(
-      """
-      SELECT id,account,folder,validity,uid,stamp,sender,subject,snippet,thread,seen,flagged,historical,complete,header,attention,review,analysis,risk_band,risk_policy_version,
-        pending,analysis_revision,tags_current,smart_tags,archive_excluded,requested,
-        \(Self.annoyanceDispositionSQL) AS annoyance_disposition,wire_id,\(Self.sentEvidenceSQL),conversation_draft,
-        conversation_draft_flag,conversation_local_parent
-      FROM \(source) WHERE \(clause) ORDER BY \(order) LIMIT ? OFFSET ?
-      """, bind + [.number(Int64(max(0, limit))), .number(Int64(max(0, offset)))]
-    ) { row in
-      guard let account = UUID(uuidString: string(row, 1)) else {
-        throw StoreError("Invalid cached account ID.")
-      }
-      let loc = MailLocation(
-        account, string(row, 2), UInt32(sqlite3_column_int64(row, 3)),
-        UInt32(sqlite3_column_int64(row, 4)))
-      var r = IndexedMessage(
-        id: string(row, 0), location: loc, timestamp: sqlite3_column_int64(row, 5),
-        sender: string(row, 6), subject: string(row, 7),
-        snippet: string(row, 8), thread: string(row, 9), read: sqlite3_column_int(row, 10) != 0,
-        flagged: sqlite3_column_int(row, 11) != 0,
-        historical: sqlite3_column_int(row, 12) != 0, complete: sqlite3_column_int(row, 13) != 0,
-        header: bytes(row, 14))
-      r.attention = sqlite3_column_int(row, 15) != 0
-      r.review = sqlite3_column_int(row, 16) != 0
-      if sqlite3_column_type(row, 17) != SQLITE_NULL { r.analysis = bytes(row, 17) }
-      r.riskBand = RiskBand(rawValue: string(row, 18))
-      r.needsRiskBackfill = (r.complete || r.analysis != nil) && sqlite3_column_int64(row, 19) < Self.riskPolicyVersion
-      r.analysisPending = sqlite3_column_int(row, 20) != 0
-      if sqlite3_column_type(row, 21) != SQLITE_NULL { r.analysisRevision = string(row, 21) }
-      r.archiveExcluded = sqlite3_column_int(row, 24) != 0
-      r.analysisRequested = sqlite3_column_int(row, 25) != 0
-      r.needsTagBackfill = r.complete && r.analysis != nil && !r.analysisPending && !r.archiveExcluded
-        && sqlite3_column_int(row, 22) == 0
-      let mask = sqlite3_column_int64(row, 23)
-      r.annoyanceDisposition = AnnoyanceDisposition(rawValue: Int(sqlite3_column_int(row, 26))) ?? .none
-      if sqlite3_column_type(row, 27) != SQLITE_NULL { r.wireID = string(row, 27) }
-      r.isConversationSent = sqlite3_column_int(row, 28) != 0
-      r.isConversationDraft = sqlite3_column_int(row, 29) != 0
-      r.conversationDraftFlag = sqlite3_column_int(row, 30) != 0
-      if sqlite3_column_type(row, 31) != SQLITE_NULL { r.localReplyParentID = string(row, 31) }
-      if mask != 0 { r.storedSmartTags = SmartTag.allCases.filter { $0.bit & mask != 0 } }
-      return r
+      "SELECT \(Self.messageColumns) FROM \(source) WHERE \(clause) ORDER BY \(order) LIMIT ? OFFSET ?",
+      bind + [.number(Int64(max(0, limit))), .number(Int64(max(0, offset)))], map: Self.decodeMessage)
+  }
+
+  static let messageColumns = """
+    id,account,folder,validity,uid,stamp,sender,subject,snippet,thread,seen,flagged,historical,complete,header,attention,review,analysis,risk_band,risk_policy_version,
+    pending,analysis_revision,tags_current,smart_tags,archive_excluded,requested,
+    \(annoyanceDispositionSQL) AS annoyance_disposition,wire_id,\(sentEvidenceSQL),conversation_draft,
+    conversation_draft_flag,conversation_local_parent
+    """
+
+  static func decodeMessage(_ row: OpaquePointer) throws -> IndexedMessage {
+    guard let account = UUID(uuidString: string(row, 1)) else {
+      throw StoreError("Invalid cached account ID.")
     }
+    let loc = MailLocation(
+      account, string(row, 2), UInt32(sqlite3_column_int64(row, 3)),
+      UInt32(sqlite3_column_int64(row, 4)))
+    var r = IndexedMessage(
+      id: string(row, 0), location: loc, timestamp: sqlite3_column_int64(row, 5),
+      sender: string(row, 6), subject: string(row, 7),
+      snippet: string(row, 8), thread: string(row, 9), read: sqlite3_column_int(row, 10) != 0,
+      flagged: sqlite3_column_int(row, 11) != 0,
+      historical: sqlite3_column_int(row, 12) != 0, complete: sqlite3_column_int(row, 13) != 0,
+      header: bytes(row, 14))
+    r.attention = sqlite3_column_int(row, 15) != 0
+    r.review = sqlite3_column_int(row, 16) != 0
+    if sqlite3_column_type(row, 17) != SQLITE_NULL { r.analysis = bytes(row, 17) }
+    r.riskBand = RiskBand(rawValue: string(row, 18))
+    r.needsRiskBackfill = (r.complete || r.analysis != nil) && sqlite3_column_int64(row, 19) < Self.riskPolicyVersion
+    r.analysisPending = sqlite3_column_int(row, 20) != 0
+    if sqlite3_column_type(row, 21) != SQLITE_NULL { r.analysisRevision = string(row, 21) }
+    r.archiveExcluded = sqlite3_column_int(row, 24) != 0
+    r.analysisRequested = sqlite3_column_int(row, 25) != 0
+    r.needsTagBackfill = r.complete && r.analysis != nil && !r.analysisPending && !r.archiveExcluded
+      && sqlite3_column_int(row, 22) == 0
+    let mask = sqlite3_column_int64(row, 23)
+    r.annoyanceDisposition = AnnoyanceDisposition(rawValue: Int(sqlite3_column_int(row, 26))) ?? .none
+    if sqlite3_column_type(row, 27) != SQLITE_NULL { r.wireID = string(row, 27) }
+    r.isConversationSent = sqlite3_column_int(row, 28) != 0
+    r.isConversationDraft = sqlite3_column_int(row, 29) != 0
+    r.conversationDraftFlag = sqlite3_column_int(row, 30) != 0
+    if sqlite3_column_type(row, 31) != SQLITE_NULL { r.localReplyParentID = string(row, 31) }
+    if mask != 0 { r.storedSmartTags = SmartTag.allCases.filter { $0.bit & mask != 0 } }
+    return r
   }
 }

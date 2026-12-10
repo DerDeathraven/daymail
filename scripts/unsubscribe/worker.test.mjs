@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { copyFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import net from 'node:net';
 import { resolve, join } from 'node:path';
@@ -11,6 +12,28 @@ const dir = resolve(process.env.DAYMAIL_TEST_BROWSER || '.build/newsletter-packa
 const { chromium } = await import(pathToFileURL(join(dir,'playwright/driver/package/index.mjs')));
 const { automate, browserExecutable, codexDecision } = await import(pathToFileURL(join(dir,'worker.mjs')));
 const { publicURL, publicAddress, makeProxy } = await import(pathToFileURL(join(dir,'public-proxy.mjs')));
+
+function checkBrowser(workerDirectory) {
+  const result = spawnSync(join(dir,'playwright/driver/node'), [join(workerDirectory,'worker.mjs')], {
+    input: JSON.stringify({operation:'checkBrowser'}), encoding:'utf8', timeout:20000
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0);
+  return JSON.parse(result.stdout);
+}
+
+test('the setup check opens an offline blank page with the packaged helper and returns only its status', () => {
+  assert.deepEqual(checkBrowser(dir), {status:'ready'});
+});
+
+test('the setup check identifies a missing or damaged automation schema', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'daymail-check-schema-'));
+  t.after(() => rm(temp, {recursive:true, force:true}));
+  for (const file of ['worker.mjs', 'public-proxy.mjs']) await copyFile(join(dir, file), join(temp, file));
+  assert.deepEqual(checkBrowser(temp), {status:'helperMissing'});
+  await writeFile(join(temp,'decision.schema.json'), '{}');
+  assert.deepEqual(checkBrowser(temp), {status:'helperMissing'});
+});
 
 test('rejects private and special-use destinations before opening a tunnel', () => {
   for (const url of ['http://example.org','https://a.internal','https://192.168.1.1','https://[::1]','https://me:password@example.org','https://example.org:555']) {

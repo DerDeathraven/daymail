@@ -1,11 +1,22 @@
 import AppKit
+@testable import DaymailAlertSupport
 @testable import DaymailBridge
 @testable import MailIntelligence
 import MailStore
 import MailTransportKit
 import SwiftUI
+import Synchronization
 import WebKit
 import XCTest
+
+private extension View {
+    func withFixtureContacts() -> some View {
+        environment(\.phonebookLookup, { address, _ in
+            guard address == "maya@agency.example" else { return .noMatch }
+            return .match(PhonebookContact(name: "Maya Chen", jobTitle: "Recruiter", organization: "Example Agency"))
+        })
+    }
+}
 
 private struct SyntheticReplyProvider: LocalInference, CodexAnalysis {
     func generate(instructions: String, input: String, interactive: Bool) async throws -> String {
@@ -18,8 +29,147 @@ private struct SyntheticReplyProvider: LocalInference, CodexAnalysis {
     }
 }
 
+private struct WelcomeBrowserFixture: UnsubscribeBrowsing {
+    let result: UnsubscribeBrowserReadiness
+    func checkReadiness() async -> UnsubscribeBrowserReadiness { result }
+    func unsubscribe(url: URL, recipient: String, allowCodex: Bool) async -> UnsubscribeBrowserResult {
+        XCTFail("Setup checks must never request an unsubscribe")
+        return .failed("Unexpected publisher contact")
+    }
+}
+
 @MainActor
 final class ScreenTests: XCTestCase {
+    func testReaderSidebarPrioritizesOnlyTheDisplayedThreadAndShowsProgress() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let client = MailClient(directory: directory)
+        client.environment.schedulesBackgroundWork = false
+        try await client.perform(.start)
+        let account = AccountSettings()
+        try await client.storeAccount(account)
+        let accountID = try XCTUnwrap(UUID(uuidString: account.id))
+        let id = try await client.cache(RemoteMessage(uid: 1, subject: "Interview", sender: "maya@example.net",
+            date: .now, messageID: "<toolbar@example.net>", text: "Can you meet on Friday?"),
+            in: MailLocation(accountID, "INBOX", 1, 1), body: true, historical: true)
+        let replyID = try await client.cache(RemoteMessage(uid: 2, subject: "Re: Interview", sender: "jordan@example.org",
+            date: .now.addingTimeInterval(60), messageID: "<reply@example.net>", references: ["<toolbar@example.net>"],
+            text: "Friday morning works."), in: MailLocation(accountID, "Sent", 1, 2), body: true, historical: true)
+        _ = try await client.cache(RemoteMessage(uid: 3, subject: "Other thread", sender: "lee@example.org",
+            date: .now.addingTimeInterval(120), messageID: "<other@example.net>", text: "Here is the agenda."),
+            in: MailLocation(accountID, "INBOX", 1, 3), body: true, historical: false)
+        let desk = Desk(client: client)
+        desk.starting = false
+        desk.location = .citedMessage(id)
+        let controller = NSHostingController(rootView: Workspace().environmentObject(client).environmentObject(desk).withFixtureContacts())
+        controller.sceneBridgingOptions = [.toolbars]
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 1200, height: 720))
+        window.makeKeyAndOrderFront(nil)
+
+        let host = controller.view
+        func inspector() -> NSScrollView? {
+            descendant(NSScrollView.self, in: host) {
+                (220...300).contains($0.bounds.width) && $0.convert($0.bounds, to: host).midX > host.bounds.width * 0.75
+            }
+        }
+        try await waitForReader("the summary queue in the right-hand reader") {
+            client.state.threadSummaryProgress?.total == 2 && inspector() != nil
+        }
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        let sidebar = try XCTUnwrap(inspector())
+        let visible = sidebar.contentView
+        let top = visible.isFlipped ? visible.bounds.minY + 26 : visible.bounds.maxY - 26
+        let icon = NSPoint(x: visible.bounds.maxX - 26, y: top)
+        XCTAssertFalse(window.toolbar?.items.contains { $0.label == "Prioritize thread summaries" } ?? false)
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let screenshot = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                      uniformTypeIdentifier: "public.png")
+        screenshot.name = "Summary icon in workspace"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        try click(at: visible.convert(icon, to: nil), in: window)
+        try await waitForReader("the selected thread’s priority to persist") {
+            client.state.threadSummaryProgress?.prioritized == true
+        }
+        for expected in [replyID, id] {
+            let work = try await client.repository.nextPromotedMailSummary(now: .now, cachedOnly: true)
+            guard case .message(let job) = work else { return XCTFail("Expected a pending per-email summary") }
+            XCTAssertEqual(job.message.id, expected)
+            _ = try await client.repository.finishMailSummary(.message(job), summary: "Discussed Friday’s interview.")
+        }
+        let extra = try await client.repository.nextPromotedMailSummary(now: .now, cachedOnly: true)
+        XCTAssertNil(extra)
+        await client.refreshThreadSummaryProgress()
+        let finished = try XCTUnwrap(client.state.threadSummaryProgress)
+        XCTAssertEqual(finished.readerStatus, "2 of 2 ready")
+        XCTAssertFalse(finished.canMoveForward)
+        XCTAssertFalse(finished.showsSpinner)
+    }
+
+    func testReaderShowsQueuePositionAndSpinsForPrioritizedOrRunningSummaries() async throws {
+        let client = MailClient(directory: FileManager.default.temporaryDirectory)
+        let desk = Desk(client: client)
+        var message = MessageItem()
+        message.conversationID = "synthetic-interview"
+        message.subject = "Interview availability"
+        message.sender = "Maya Chen <maya@agency.example>"
+        message.body = "Would Friday morning work for a call?"
+        message.folder = "INBOX"
+        client.state.selected = message
+        client.state.modelInstalled = true
+
+        func progress(_ phase: ThreadSummaryProgress.Phase, promoted: Int = 1) -> ThreadSummaryProgress {
+            ThreadSummaryProgress(conversationID: message.conversationID, completed: 0, total: 1, promoted: promoted, phase: phase)
+        }
+        let routine = progress(.queued(ahead: nil), promoted: 0)
+        XCTAssertTrue(routine.canMoveForward)
+        XCTAssertFalse(routine.showsSpinner)
+        let queued = progress(.queued(ahead: 3))
+        XCTAssertEqual(queued.readerStatus, "0 of 1 ready · 3 ahead")
+        XCTAssertTrue(queued.showsSpinner)
+        XCTAssertTrue(queued.canMoveForward)
+        let next = progress(.queued(ahead: 0))
+        XCTAssertEqual(next.readerStatus, "0 of 1 ready · Up next")
+        XCTAssertFalse(next.canMoveForward)
+        XCTAssertTrue(next.showsSpinner)
+        for phase in [ThreadSummaryProgress.Phase.waitingForModel, .paused, .retry(.now)] {
+            XCTAssertFalse(progress(phase).showsSpinner)
+        }
+        let active = progress(.generating)
+        XCTAssertEqual(active.readerStatus, "0 of 1 ready · Summarizing…")
+        XCTAssertTrue(active.showsSpinner)
+        client.state.threadSummaryProgress = active
+        try await render(Reader(message: message).environmentObject(client).environmentObject(desk),
+                         width: 720, height: 480, name: "Writing an email summary")
+        try await render(Reader(message: message).environmentObject(client).environmentObject(desk),
+                         width: 460, height: 480, name: "Summary progress beside compact Details")
+    }
+
+    func testAlertPreferencesUseStandardDefaultsInMainAppAndIsolateTestStores() {
+        let main = MailAlertService.mainID
+        let helper = MailAlertService.id
+        XCTAssertNil(MailAlertService.defaultsSuite(forHost: main, fixtureTag: nil))
+        XCTAssertEqual(MailAlertService.defaultsSuite(forHost: helper, fixtureTag: nil), main)
+        XCTAssertEqual(MailAlertService.defaultsSuite(forHost: nil, fixtureTag: nil), main)
+        for host in [main, helper] {
+            XCTAssertEqual(MailAlertService.defaultsSuite(forHost: host, fixtureTag: "synthetic"), main + ".fixture.synthetic")
+        }
+    }
+
+    func testCompactNotificationReaderInLightAndDark() async throws {
+        let source = MiniMailSource(load: { _, _ in XCTFail("The test alert has no mailbox"); throw CancellationError() },
+                                    refresh: { _ in XCTFail("The test alert has no verdict updates"); return nil },
+                                    confirmLink: { _, _ in true })
+        let reader = MiniMailReader(id: NotificationSample.id, accountID: nil, source: source,
+                                    seeInDaymail: {}, compose: { _ in })
+        try await renderInBothAppearances(reader, width: 510, height: 430, name: "Notification preview")
+    }
+
     /// The default exercises the composer without a network connection. Explicit opt-in runs one
     /// subscription turn with the local model on the Mac and the same synthetic source message.
     func testCodexComposerPresentsSuggestionBeforeInsertion() async throws {
@@ -79,6 +229,9 @@ final class ScreenTests: XCTestCase {
     func testConversationMapJumpsToTheSentCardAndPreservesTheMailboxSelection() async throws {
         let client = MailClient(directory: FileManager.default.temporaryDirectory)
         let desk = Desk(client: client)
+        var account = AccountSettings()
+        account.address = "jordan@example.org"
+        client.state.accounts = [AccountMailbox(settings: account)]
         let notes = [
             "Hi Jordan,\n\nCan we review the project schedule on Tuesday morning?",
             "Tuesday at ten works for me. I’ll send the revised milestones before we meet.",
@@ -90,21 +243,33 @@ final class ScreenTests: XCTestCase {
         let items: [MessageItem] = notes.enumerated().map { index, note in
             let number = index + 1
             var message = MessageItem()
+            message.accountID = account.id
             message.id = "synthetic-\(number)"
             message.subject = "Project schedule"
             message.isConversationSent = number.isMultiple(of: 2)
             message.sender = message.isConversationSent ? "Jordan Lee" : "Alex Chen"
             message.senderAddress = message.isConversationSent ? "jordan@example.org" : "alex@example.net"
             message.recipients = message.isConversationSent ? "alex@example.net" : "jordan@example.org"
+            if number == 1 {
+                message.sender = "Casey Hill"
+                message.senderAddress = "casey@example.net"
+            }
+            if number == notes.count {
+                message.recipients = "casey@example.net"
+                message.savedMessageSummary = "Confirmed."
+            }
             message.folder = message.isConversationSent ? "Sent" : "INBOX"
             message.body = note
             message.date = Date(timeIntervalSince1970: Double(1_700_000_000 + 900 * number))
             return message
         }
-        var anchor = items[0]
+        var anchor = items[2]
         anchor.body = ""
         anchor.bodyLoadError = "This body is currently unavailable."
         client.state.selected = anchor
+        client.state.threadSummaryProgress = ThreadSummaryProgress(conversationID: anchor.conversationID, completed: 1,
+                                                                  total: items.count, promoted: 5, phase: .queued(ahead: 2))
+        client.state.modelInstalled = true
         var loaded = Set<String>()
         let reader = ConversationReader(anchor: anchor, messages: items) { id in
             loaded.insert(id)
@@ -114,12 +279,17 @@ final class ScreenTests: XCTestCase {
             try XCTUnwrap(items.first { $0.id == id })
         }.environmentObject(client).environmentObject(desk)
         try await render(healthy, width: 720, height: 540, name: "Numbered conversation map", appearance: .aqua)
+        try await render(healthy, width: 720, height: 740, name: "Numbered conversation map dark", appearance: .darkAqua)
         try await render(healthy, width: 365, height: 540, name: "Compact conversation map", appearance: .darkAqua)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let host = NSHostingView(rootView: reader)
+        let lookedUp = Mutex<Set<String>>([])
+        let host = NSHostingView(rootView: reader.environment(\.phonebookLookup, { address, _ in
+            lookedUp.withLock { _ = $0.insert(address) }
+            return .match(PhonebookContact(name: address, jobTitle: "Design lead", organization: "Example Studio"))
+        }))
         window.contentView = host
         window.orderFront(nil)
         host.layoutSubtreeIfNeeded()
@@ -128,33 +298,218 @@ final class ScreenTests: XCTestCase {
             if let scroll = view as? NSScrollView, scroll.bounds.width > 300 { return scroll }
             return view.subviews.lazy.compactMap { timeline(in: $0) }.first
         }
-        func waitUntil(_ condition: () -> Bool) async throws -> Bool {
+        func waitUntil(_ condition: () throws -> Bool) async throws -> Bool {
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
             repeat {
                 host.layoutSubtreeIfNeeded()
-                if condition() { return true }
+                if try condition() { return true }
                 try await Task.sleep(for: .milliseconds(50))
             } while ContinuousClock.now < deadline
             return false
         }
-        let visible = try await waitUntil { timeline(in: host) != nil }
+        let visible = try await waitUntil { timeline(in: host) != nil && lookedUp.withLock { !$0.isEmpty } }
         XCTAssertTrue(visible)
         XCTAssertFalse(loaded.contains(anchor.id), "An unavailable anchor waits for explicit Retry.")
+        let sidebar = try XCTUnwrap(descendant(NSScrollView.self, in: host) { (200...300).contains($0.bounds.width) })
+        let document = try XCTUnwrap(sidebar.documentView)
+        func waitForLayout(of document: NSView) async throws -> Bool {
+            var previousHeight: CGFloat = 0
+            var settledLayouts = 0
+            return try await waitUntil {
+                let height = document.bounds.height
+                settledLayouts = height == previousHeight ? settledLayouts + 1 : 0
+                previousHeight = height
+                return settledLayouts >= 4
+            }
+        }
+        let settled = try await waitForLayout(of: document)
+        XCTAssertTrue(settled, "The fixture contact and its cached profile should finish loading.")
+        sidebar.contentView.scroll(to: NSPoint(x: 0, y: document.bounds.minY + 8))
+        sidebar.reflectScrolledClipView(sidebar.contentView)
+        let sidebarOffset = sidebar.documentVisibleRect.minY
+        let sidebarHeight = document.bounds.height
+        XCTAssertGreaterThan(sidebarOffset, document.bounds.minY)
+        func checkSidebar(file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(lookedUp.withLock { $0 }, Set(["alex@example.net"]), file: file, line: line)
+            XCTAssertEqual(sidebar.documentVisibleRect.minY, sidebarOffset, accuracy: 1, file: file, line: line)
+            XCTAssertEqual(sidebar.documentView?.bounds.height ?? 0, sidebarHeight, accuracy: 1, file: file, line: line)
+        }
+        func attachReader(_ name: String) throws {
+            host.displayIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let image = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            let attachment = XCTAttachment(data: image, uniformTypeIdentifier: "public.png")
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        func counterImage() throws -> Data {
+            // Isolate the current-message counter from the animated queue icon on its right.
+            let rect = NSRect(x: host.bounds.maxX - 78, y: host.isFlipped ? host.bounds.minY : host.bounds.maxY - 24,
+                              width: 35, height: 24)
+            host.displayIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+            host.cacheDisplay(in: rect, to: bitmap)
+            return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        }
         window.makeKey()
-        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
-            modifierFlags: [.command, .option], timestamp: 0, windowNumber: window.windowNumber,
-            context: nil, characters: "6", charactersIgnoringModifiers: "6", isARepeat: false, keyCode: 22))
-        XCTAssertTrue(window.performKeyEquivalent(with: key), "The sixth map button should receive its shortcut.")
-        func reachedLastCard() -> Bool {
+        func jump(_ digit: String, keyCode: UInt16) throws {
+            let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [.command, .option], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, characters: digit, charactersIgnoringModifiers: digit, isARepeat: false, keyCode: keyCode))
+            XCTAssertTrue(window.performKeyEquivalent(with: key), "The map should handle the shortcut for message \(digit).")
+        }
+        try jump("1", keyCode: 18)
+        let reachedNewest = try await waitUntil {
             guard loaded.contains(items[5].id), let scroll = timeline(in: host), let document = scroll.documentView else { return false }
+            return abs(document.bounds.minY - scroll.documentVisibleRect.minY) < 3
+        }
+        XCTAssertTrue(reachedNewest, "The first shortcut should jump to the newest sent email at the top.")
+        checkSidebar()
+        try attachReader("Thread before scrolling")
+        let initialCounter = try counterImage()
+        let mainScroll = try XCTUnwrap(timeline(in: host))
+        let timelineSettled = try await waitForLayout(of: XCTUnwrap(mainScroll.documentView))
+        XCTAssertTrue(timelineSettled)
+        let start = mainScroll.documentVisibleRect.minY
+        // The left gutter stays in the timeline as buttons and mail bodies pass underneath.
+        let gutter = mainScroll.convert(NSPoint(x: mainScroll.bounds.minX + 4, y: mainScroll.bounds.midY), to: nil)
+        let screenPoint = window.convertPoint(toScreen: gutter)
+        let screenTop = try XCTUnwrap(NSScreen.screens.first).frame.maxY
+        var delivered = 0
+        var eventLocation = NSPoint.zero
+        func wheel(_ phase: CGScrollPhase, pixels: Int32) throws {
+            let cgEvent = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                                                 wheelCount: 1, wheel1: pixels, wheel2: 0, wheel3: 0))
+            cgEvent.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            cgEvent.location = CGPoint(x: screenPoint.x, y: screenTop - screenPoint.y)
+            cgEvent.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
+            cgEvent.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
+            let event = try XCTUnwrap(NSEvent(cgEvent: cgEvent))
+            window.sendEvent(event)
+            delivered += 1
+            eventLocation = event.locationInWindow
+        }
+        try wheel(.began, pixels: -12)
+        try await Task.sleep(for: .milliseconds(50))
+        let gestureDeadline = ContinuousClock.now.advanced(by: .seconds(5))
+        let distance = mainScroll.bounds.height * 1.5
+        repeat {
+            try wheel(.changed, pixels: -Int32(distance))
+            try await Task.sleep(for: .milliseconds(100))
+        } while mainScroll.documentVisibleRect.minY - start < distance && ContinuousClock.now < gestureDeadline
+        let offsetDuringGesture = mainScroll.documentVisibleRect.minY
+        try wheel(.ended, pixels: 0)
+        let scrolled = try await waitUntil { mainScroll.documentVisibleRect.minY - start > mainScroll.bounds.height }
+        XCTAssertTrue(scrolled, "Wheel offsets \(start), \(offsetDuringGesture), \(mainScroll.documentVisibleRect.minY); "
+                      + "\(delivered) events at \(eventLocation), intended point \(gutter).")
+        let counterAdvanced = try await waitUntil { try counterImage() != initialCounter }
+        XCTAssertTrue(counterAdvanced, "The visible index should follow the wheel gesture.")
+        checkSidebar()
+        try attachReader("Thread after scrolling")
+        try jump("6", keyCode: 22)
+        func reachedLastCard() -> Bool {
+            guard loaded.contains(items[0].id), let scroll = timeline(in: host), let document = scroll.documentView else { return false }
             return abs(document.bounds.maxY - scroll.documentVisibleRect.maxY) < 3
         }
         let jumped = try await waitUntil(reachedLastCard)
-        XCTAssertTrue(jumped, "The short last card should align with the top of the viewport.")
+        XCTAssertTrue(jumped, "The sixth shortcut should reach the oldest email at the bottom.")
+        checkSidebar()
         XCTAssertEqual(client.state.selected?.id, anchor.id)
         window.setContentSize(NSSize(width: 365, height: 480))
         let stayedAtLast = try await waitUntil(reachedLastCard)
         XCTAssertTrue(stayedAtLast)
+    }
+
+    func testConversationFoldsEmbeddedHistoryAndCanShowTheFullReply() async throws {
+        let suite = "Daymail.QuoteTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = MailClient(directory: FileManager.default.temporaryDirectory)
+        var first = MessageItem()
+        first.id = "quote-original"
+        first.subject = "Interview time"
+        first.body = "Does Thursday work?"
+        var reply = MessageItem()
+        reply.id = "quote-reply"
+        reply.subject = "Re: Interview time"
+        reply.body = "Thursday works.\n\nOn Monday, Maya wrote:\n> Does Thursday work?"
+        reply.htmlBody = """
+            <p>Thursday works.</p><div class="gmail_quote"><div class="gmail_attr">On Monday, Maya wrote:</div>
+            <blockquote class="gmail_quote">Does Thursday work?</blockquote></div>
+            """
+        let desk = Desk(client: client)
+        func reader(_ messages: [MessageItem]) -> some View {
+            ConversationReader(anchor: reply, messages: messages) { id in
+                try XCTUnwrap(messages.first { $0.id == id })
+            }.environmentObject(client).environmentObject(desk).withFixtureContacts().defaultAppStorage(defaults)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 640),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: reader([first, reply]))
+        window.contentView = host
+        window.orderFront(nil)
+
+        func expectReply(includesHistory: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                if let web = descendant(WKWebView.self, in: host), web.alphaValue > 0, !web.isLoading,
+                   let text = try? await web.evaluateJavaScript("document.body.innerText") as? String,
+                   text.contains("Thursday works."), text.contains(first.body) == includesHistory { return }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < deadline
+            let segment = descendant(NSSegmentedControl.self, in: host)?.selectedSegment
+            XCTFail("The displayed reply should \(includesHistory ? "include" : "omit") the earlier question (format \(segment ?? -1)).",
+                    file: file, line: line)
+        }
+        func selectFormat(_ segment: Int) throws {
+            let picker = try XCTUnwrap(descendant(NSSegmentedControl.self, in: host))
+            picker.selectedSegment = segment
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+        }
+        try await expectReply(includesHistory: false)
+        try clickControlAboveBody(in: host, window: window)
+        try await expectReply(includesHistory: true)
+
+        try selectFormat(2)
+        try await waitForReader("plain-text reply") { self.descendant(WKWebView.self, in: host) == nil }
+        try selectFormat(0)
+        try await expectReply(includesHistory: true)
+        try clickControlAboveBody(in: host, window: window)
+        try await expectReply(includesHistory: false)
+
+        host.rootView = reader([reply])
+        try await expectReply(includesHistory: true)
+    }
+
+    func testPlainTextReplyRefoldsAfterItsBodyChanges() async throws {
+        var mail = MessageItem()
+        mail.subject = "Re: Planning"
+        let earlier = "The schedule is ready for review."
+        let quote = String(repeating: "> " + earlier + "\n", count: 160)
+        mail.body = "Friday works.\n\nOn Monday, Alex wrote:\n" + quote
+        func body(_ item: MessageItem, expanded: Bool = false) -> some View {
+            MessageBody(message: item, display: .constant(MessageDisplayState(showsQuotedHistory: expanded)),
+                        compose: { _ in }, earlierSnippet: earlier)
+                .frame(width: 330).fixedSize(horizontal: false, vertical: true)
+        }
+        let host = NSHostingView(rootView: body(mail))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 330, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.orderFront(nil)
+        try await waitForReader("folded plain reply") { (20..<140).contains(host.fittingSize.height) }
+        host.rootView = body(mail, expanded: true)
+        try await waitForReader("full quoted correspondence") { host.fittingSize.height > 1_000 }
+        mail.body = String(repeating: "Current agenda: review the project dates.\n", count: 160)
+        host.rootView = body(mail)
+        try await waitForReader("current unquoted message in full") { host.fittingSize.height > 2_500 }
     }
 
     func testProfilesInSingleMessageReaderAndNewDraftAcrossThreads() async throws {
@@ -265,6 +620,243 @@ final class ScreenTests: XCTestCase {
         sent.cc = "\(news.address), \(account.address), alias@personal.example"
         sent.bccRecipients = "private@other.example"
         XCTAssertEqual(sent.profileAddresses(excluding: account.address), [recruiter.address, news.address, "private@other.example"])
+    }
+
+    func testConversationShowsEachSendersRecapAndExpandsContactHistory() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let client = MailClient(directory: directory)
+        client.environment.schedulesBackgroundWork = false
+        client.environment.getPassword = { _ in throw MailTransportError.missingPassword }
+        try await client.perform(.start)
+        var account = AccountSettings()
+        account.address = "owner@office.example"
+        account.sentFolder = "Sent"
+        try await client.storeAccount(account)
+        let accountID = try XCTUnwrap(UUID(uuidString: account.id))
+        let person = ProfileParticipant(address: "maya@agency.example", displayName: "Maya")
+        let recaps = [
+            "Maya shared an engineering role.", "Maya shared a design role.",
+            "Maya proposed a first interview.", "Maya asked about Thursday morning.",
+            "Maya requested a portfolio.", "Maya offered a video call.",
+            "Jordan confirmed Thursday at ten.", "Maya sent the interview link."
+        ]
+        var ids: [String] = []
+        for uid: UInt32 in 1...8 {
+            let sent = uid == 7
+            let subject = uid < 3 ? "Earlier opportunity \(uid)" : "Interview dates"
+            let message = RemoteMessage(uid: uid, subject: subject,
+                sender: sent ? "Jordan Lee <owner@office.example>" : "\"Maya Chen\" <maya@agency.example>",
+                to: [sent ? person.address : account.address], date: Date(timeIntervalSince1970: 1_700_000_000 + Double(uid) * 86400),
+                messageID: "<sidebar-\(uid)@agency.example>", references: uid > 3 ? ["<sidebar-3@agency.example>"] : [],
+                text: "Synthetic exchange \(uid)")
+            let id = try await client.cache(message, in: MailLocation(accountID, sent ? "Sent" : "INBOX", 1, uid),
+                                            body: true, historical: true)
+            ids.append(id)
+        }
+        for job in try await client.repository.profileIndexBatch(limit: ids.count) {
+            _ = try await client.repository.finishProfileIndex(job, participants: [person])
+        }
+        for _ in ids {
+            let pending = try await client.repository.nextProfileSummary(now: .now, cachedOnly: true)
+            let job = try XCTUnwrap(pending)
+            _ = try await client.repository.finishProfileSummary(job, summary: "Discussed " + job.message.subject)
+        }
+        for _ in 0..<20 {
+            guard let job = try await client.repository.nextMailSummary(now: .now, cachedOnly: true, includeHistorical: true) else { break }
+            let summary: String
+            switch job {
+            case .message(let work): summary = recaps[try XCTUnwrap(ids.firstIndex(of: work.message.id))]
+            case .conversation: summary = "Maya proposed interview dates for the new role."
+            }
+            _ = try await client.repository.finishMailSummary(job, summary: summary)
+        }
+        try await client.perform(.open(ids[7]))
+        let anchor = try XCTUnwrap(client.state.selected)
+        XCTAssertEqual(client.state.conversation.count, 6)
+        XCTAssertEqual(anchor.readerRecap(modelInstalled: false), recaps.last)
+        XCTAssertEqual(anchor.savedConversationSummary, "Maya proposed interview dates for the new role.")
+        XCTAssertEqual(client.state.conversation.map { $0.readerRecap(modelInstalled: true) }, Array(recaps.suffix(6)))
+        XCTAssertEqual(client.state.conversation.suffix(2).map(\.readerSender), ["Jordan Lee", "Maya Chen"])
+        XCTAssertTrue(client.state.conversation.allSatisfy { $0.body.isEmpty })
+        var pending = anchor
+        pending.savedMessageSummary = nil
+        pending.snippet = "Hi Jordan, many thanks for getting back to me."
+        pending.body = pending.snippet + "\nOn Monday, Jordan wrote: …"
+        XCTAssertTrue(pending.awaitsReaderRecap)
+        XCTAssertEqual(pending.readerRecap(modelInstalled: true), "AI summary pending")
+        XCTAssertEqual(pending.readerRecap(modelInstalled: false), "No AI summary available.")
+        pending.isServerDraft = true
+        XCTAssertFalse(pending.awaitsReaderRecap)
+        let reader = Reader(message: anchor).environmentObject(client).environmentObject(Desk(client: client))
+        try await render(reader, width: 900, height: 760, name: "Individual interview email recaps")
+        var contact = SidebarHistoryPreview.contact
+        func history(limit: Int) async throws -> SenderProfileItem {
+            let item = try await client.senderProfile(accountID: account.id, address: person.address,
+                                                      selectedMessageID: anchor.id, limit: limit)
+            return try XCTUnwrap(item)
+        }
+        let initial = try await history(limit: contact.limit)
+        XCTAssertEqual(initial.history.map(\.sourceID), Array(ids[4...6].reversed()))
+        XCTAssertTrue(initial.hasMore)
+        contact.expand()
+        let expanded = try await history(limit: contact.limit)
+        XCTAssertEqual(expanded.history.map(\.sourceID), Array(ids[1...6].reversed()))
+        XCTAssertTrue(expanded.hasMore)
+        contact.expand()
+        let all = try await history(limit: contact.limit)
+        XCTAssertEqual(all.history.map(\.sourceID), Array(ids.dropLast().reversed()))
+        XCTAssertFalse(all.hasMore)
+        contact.collapse()
+        let collapsed = try await history(limit: contact.limit)
+        XCTAssertEqual(collapsed.history, initial.history)
+
+        var map = SidebarHistoryPreview.conversation
+        let messages = ConversationReader(anchor: anchor, messages: client.state.conversation) { id in
+            try await client.conversationMessage(id, anchorID: anchor.id)
+        }.messages
+        let current = try XCTUnwrap(messages.firstIndex { $0.id == anchor.id })
+        XCTAssertEqual(current, 0)
+        XCTAssertEqual(messages[map.indices(around: current, total: messages.count)].map(\.id), Array(ids[3...7].reversed()))
+        map.expand()
+        XCTAssertTrue(map.isExpanded)
+        XCTAssertEqual(messages[map.indices(around: current, total: messages.count)].map(\.id), Array(ids[2...7].reversed()))
+        map.collapse()
+        XCTAssertFalse(map.isExpanded)
+        XCTAssertEqual(map.indices(around: 0, total: messages.count), 0..<5)
+        XCTAssertEqual(map.indices(around: 0, total: 0), 0..<0)
+        XCTAssertEqual(client.state.selected?.id, anchor.id)
+    }
+
+    func testPrintProofContextCampaignScreens() async throws {
+        // This deterministic provider only returns the sample reply when the normal composer
+        // actually receives both details as saved interactions from other conversations.
+        struct ProofReply: LocalInference, CloudAnalysis {
+            struct Input: Decodable { let messages: [PreparedEvidence] }
+            func generate(instructions: String, input: String, interactive: Bool) async throws -> String {
+                let messages = try JSONDecoder().decode(Input.self, from: Data(input.utf8)).messages
+                let notes = messages.filter { $0.savedNoteKind == .contactInteraction }
+                let pdf = try XCTUnwrap(notes.first { $0.body.contains("one six-page PDF") })
+                let stock = try XCTUnwrap(notes.first { $0.body.contains("uncoated moss-green cover") })
+                let target = try XCTUnwrap(messages.last { $0.isReplyTarget == true })
+                XCTAssertFalse(target.body.contains("six-page"))
+                XCTAssertFalse(target.body.contains("moss-green"))
+                let reply = "Hi Iris,\n\nI’ll send one six-page PDF by noon on Thursday. We’ll use the uncoated moss-green cover for Friday’s run.\n\nThanks,\nRowan"
+                let data = try JSONSerialization.data(withJSONObject: ["text": reply, "uncertain": false,
+                    "references": [pdf.reference, stock.reference, target.reference]])
+                return String(decoding: data, as: UTF8.self)
+            }
+            func respond(to request: SanitizedAnalysisRequest, key: String) async throws -> CloudReply {
+                XCTFail("The offline campaign fixture must never dispatch a cloud request")
+                throw IntelligenceError.unsafe
+            }
+        }
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let client = MailClient(directory: directory)
+        client.environment.schedulesBackgroundWork = false
+        client.environment.getPassword = { _ in throw MailTransportError.missingPassword }
+        try await client.perform(.start)
+        client.intelligence = try IntelligenceEngine(directory: directory.appending(path: "FixtureAI"),
+            embedded: EmbeddedModel(directory: directory), local: ProofReply(), cloud: ProofReply())
+        var account = AccountSettings()
+        account.name = "Field Notes Studio"
+        account.address = "rowan@fieldnotes.example"
+        account.mode = .local
+        account.sentFolder = "Sent"
+        try await client.storeAccount(account)
+        let accountID = try XCTUnwrap(UUID(uuidString: account.id))
+        let iris = ProfileParticipant(address: "iris@alderpress.example", displayName: "Iris Vale",
+                                      detail: "Production editor at Alder Press")
+        let exchange = [
+            ("Friday press slot", "I can hold Friday’s press slot for the field guide. When will the proofs be ready?",
+             "Iris offered Friday’s press slot for the field guide."),
+            ("Re: Friday press slot", "Thursday by noon works for us. I’ll have the revised pages ready.",
+             "Rowan promised the revised proofs by noon Thursday."),
+            ("Proof delivery", "Please combine the six proof pages into one PDF so I can check the spreads in order.",
+             "Iris requested one six-page PDF for the proof check."),
+            ("Cover stock", "The moss-green sample is the one. Let’s keep the cover uncoated so the paper grain shows.",
+             "Iris chose the uncoated moss-green cover for the field guide."),
+            ("Re: Friday press slot", "Hi Rowan,\n\nThe press slot is ours. Can you confirm the file format and cover finish before I book Friday’s run?\n\nThanks,\nIris",
+             "Iris needs the file format and cover finish before booking Friday’s run.")
+        ]
+        let recap = "Friday’s press slot is on hold. Rowan promised proofs by noon Thursday. Iris needs the file format and cover finish to book the run."
+        var ids: [String] = []
+        var notes: [String: String] = [:]
+        let assessment = Data(#"{"result":{"version":1,"risk":"ordinary","importance":"normal","actionNeeded":true,"category":"Work","explanation":"Routine print production correspondence.","reviewReasons":[],"source":"local","processingComplete":true}}"#.utf8)
+        for (index, turn) in exchange.enumerated() {
+            let uid = UInt32(index + 1)
+            let sent = index == 1
+            let mail = RemoteMessage(uid: uid, subject: turn.0,
+                sender: sent ? "Rowan Bell <\(account.address)>" : "Iris Vale <\(iris.address)>",
+                to: [sent ? iris.address : account.address],
+                date: Date(timeIntervalSince1970: 1_791_798_000 + Double(index) * 18_000),
+                messageID: "<proof-\(uid)@alderpress.example>",
+                references: index == 1 || index == 4 ? ["<proof-1@alderpress.example>"] : [], text: turn.1)
+            let id = try await client.cache(mail, in: MailLocation(accountID, sent ? "Sent" : "INBOX", 1, uid), body: true, historical: true)
+            try await client.repository.analyze(id, result: assessment, attention: true, review: false, riskBand: .safe)
+            ids.append(id)
+            notes[id] = turn.2
+        }
+        for job in try await client.repository.profileIndexBatch(limit: ids.count) {
+            _ = try await client.repository.finishProfileIndex(job, participants: [iris])
+        }
+        for _ in ids {
+            let pending = try await client.repository.nextProfileSummary(now: .now, cachedOnly: true)
+            let job = try XCTUnwrap(pending)
+            let note = try XCTUnwrap(notes[job.message.id])
+            let stored = try await client.repository.finishProfileSummary(job, summary: note)
+            XCTAssertTrue(stored)
+        }
+        for _ in 0..<(ids.count * 2) {
+            guard let job = try await client.repository.nextMailSummary(now: .now, cachedOnly: true, includeHistorical: true) else { break }
+            let text: String
+            switch job {
+            case .message(let turn): text = try XCTUnwrap(notes[turn.message.id])
+            case .conversation(let thread): text = thread.singleMessageSummary ?? recap
+            }
+            let stored = try await client.repository.finishMailSummary(job, summary: text)
+            XCTAssertTrue(stored)
+        }
+        try await client.perform(.open(try XCTUnwrap(ids.last)))
+        let selected = try XCTUnwrap(client.state.selected)
+        XCTAssertEqual(selected.savedConversationSummary, recap)
+        XCTAssertEqual(selected.savedMessageSummary, notes[selected.id])
+        XCTAssertEqual(client.state.conversation.count, 3)
+        let profile = try await client.senderProfile(accountID: account.id, address: iris.address, selectedMessageID: selected.id, limit: 3)
+        XCTAssertEqual(profile?.history.prefix(2).map(\.subject), ["Cover stock", "Proof delivery"])
+        let desk = Desk(client: client)
+        try await render(Reader(message: selected).environmentObject(client).environmentObject(desk),
+                         width: 900, height: 760, name: "Press proof recap dark", appearance: .darkAqua)
+        let messages = client.state.conversation
+        XCTAssertEqual(messages.map(\.readerSender), ["Iris Vale", "Rowan Bell", "Iris Vale"])
+        XCTAssertEqual(messages.map(\.savedMessageSummary), messages.map { notes[$0.id] })
+        XCTAssertEqual(client.state.threadSummaryProgress?.phase, .complete)
+        let completeReader = Reader(message: selected).environmentObject(client).environmentObject(desk)
+            .environment(\.phonebookLookup, { address, _ in
+                guard address == "iris@alderpress.example" else { return .noMatch }
+                return .match(PhonebookContact(name: "Iris Vale", jobTitle: "Production editor", organization: "Alder Press"))
+            })
+        try await render(completeReader, width: 940, height: 910, name: "Press proof complete sidebar dark",
+                         appearance: .darkAqua, doubleResolution: true)
+        let history = SenderProfilePanel(accountID: account.id, addresses: [iris.address], message: selected)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(.background)
+            .environmentObject(client)
+        try await render(history, width: 330, height: 600, name: "Press proof history dark", appearance: .darkAqua)
+        try await render(ProfileSource(accountID: account.id, id: ids[3]).background(Color(nsColor: .windowBackgroundColor)).environmentObject(client),
+                         width: 560, height: 390, name: "Press proof source dark", appearance: .darkAqua)
+        desk.reply(to: selected, mode: .reply)
+        guard case .compose(let draft) = desk.sheet else { return XCTFail("Reply should open a composer") }
+        let editor = ComposeEditor(draft: draft)
+        editor.panelOpen = true
+        let generation = try XCTUnwrap(editor.requestReply("", using: client))
+        await generation.value
+        let suggestion = try XCTUnwrap(editor.turns.first?.body, editor.failure?.message ?? "No reply preview")
+        XCTAssertTrue(suggestion.contains("one six-page PDF"))
+        XCTAssertTrue(suggestion.contains("uncoated moss-green cover"))
+        XCTAssertEqual(editor.draft, draft)
+        try await render(Composer(editor: editor).environmentObject(client), width: 960, height: 540,
+                         name: "Press proof reply dark", appearance: .darkAqua)
     }
 
     func testAccountContextSettingsAndReplyComposerRender() async throws {
@@ -433,7 +1025,7 @@ final class ScreenTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 950, height: 680),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: SheetHost(desk: desk).environmentObject(client))
+        window.contentView = NSHostingView(rootView: SheetHost(desk: desk).environmentObject(client).withFixtureContacts())
         window.makeKeyAndOrderFront(nil)
         defer {
             if let sheet = window.attachedSheet { window.endSheet(sheet) }
@@ -490,7 +1082,7 @@ final class ScreenTests: XCTestCase {
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         parent.isReleasedWhenClosed = false
         parent.contentView = NSHostingView(rootView: Color.clear.frame(width: 950, height: 680).sheet(isPresented: .constant(true)) {
-            Composer(editor: editor).environmentObject(client)
+            Composer(editor: editor).environmentObject(client).withFixtureContacts()
         })
         parent.orderBack(nil)
         defer {
@@ -531,54 +1123,250 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(collapsed)
     }
 
-    func testReaderUsesFormattedSafeMailAndResetsForTheNextMessage() async throws {
+    func testEmailReflowsWithTheReadingPaneWhenTheWindowResizes() async throws {
+        let suite = "Daymail.ResizeTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = MailClient(directory: FileManager.default.temporaryDirectory)
+        let desk = Desk(client: client)
+        var mail = MessageItem()
+        mail.id = "resizable-note"
+        mail.subject = "Project update"
+        mail.body = String(repeating: "The team will review the project schedule on Thursday. ", count: 16)
+        mail.htmlBody = "<p>" + mail.body + "</p>"
+        var previous = MessageItem()
+        previous.id = "earlier-note"
+        previous.body = "Thanks for the update."
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 700),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+
+        for style in [MailVisualStyle.original, .reader] {
+            defaults.set(style.rawValue, forKey: "mail.lastVisualStyle")
+            let messages = style == .original ? [mail] : [previous, mail]
+            let reader = ConversationReader(anchor: mail, messages: messages) { id in
+                try XCTUnwrap(messages.first { $0.id == id })
+            }.environmentObject(client).environmentObject(desk).withFixtureContacts().defaultAppStorage(defaults)
+            let host = NSHostingView(rootView: reader)
+            window.contentView = host
+            window.orderFront(nil)
+            var compactHeight: Double?
+            var fontSize: Double?
+            for width: CGFloat in [520, 1320, 1640, 520] {
+                window.setContentSize(NSSize(width: width, height: 700))
+                let expectedWidth = width - 48 - (width < 600 ? 0 : 301)
+                try await waitForReader("email width at \(width) points in \(style.rawValue)") {
+                    host.layoutSubtreeIfNeeded()
+                    guard let view = self.descendant(WKWebView.self, in: host) else { return false }
+                    return !view.isLoading && view.alphaValue > 0 && abs(view.frame.width - expectedWidth) < 20
+                }
+                let web = try XCTUnwrap(descendant(WKWebView.self, in: host))
+                let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+                var dimensions: [Double]?
+                repeat {
+                    dimensions = try await web.evaluateJavaScript("""
+                        (() => {
+                          const p = document.querySelector('#daymail-message p');
+                          if (!p || Math.abs(window.innerWidth - \(web.bounds.width)) > 1) return null;
+                          const rect = p.getBoundingClientRect();
+                          return [rect.width, rect.height, parseFloat(getComputedStyle(p).fontSize)];
+                        })()
+                        """) as? [Double]
+                    if dimensions != nil { break }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while ContinuousClock.now < deadline
+                let sizes = try XCTUnwrap(dimensions, "WebKit did not lay out the message at \(web.bounds.width) points in \(style.rawValue)")
+                XCTAssertEqual(sizes[0], Double(web.bounds.width), accuracy: 18)
+                if width == 520 {
+                    if let compactHeight { XCTAssertEqual(sizes[1], compactHeight, accuracy: 1) }
+                    compactHeight = sizes[1]
+                } else {
+                    XCTAssertLessThan(sizes[1], try XCTUnwrap(compactHeight))
+                }
+                if let fontSize { XCTAssertEqual(sizes[2], fontSize) }
+                fontSize = sizes[2]
+            }
+        }
+    }
+
+    func testReaderRemembersVisualStyleAndKeepsPlainLocalToTheMessage() async throws {
+        let suite = "Daymail.ReaderTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         let client = MailClient(directory: FileManager.default.temporaryDirectory)
         let desk = Desk(client: client)
         var message = MessageItem()
-        message.riskBand = .safe
         message.subject = "A short note"
-        message.htmlBody = "<p>A short formatted message.</p>"
+        message.htmlBody = "<p>A short formatted message.</p><img src='http://127.0.0.1:0/logo.png' alt='Studio logo'>"
         message.body = "Plain alternative."
         func reader(_ message: MessageItem) -> some View {
-            Reader(message: message).environmentObject(client).environmentObject(desk)
+            Reader(message: message).environmentObject(client).environmentObject(desk).withFixtureContacts()
+                .defaultAppStorage(defaults)
         }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 640),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let host = NSHostingView(rootView: reader(message))
+        var host = NSHostingView(rootView: reader(message))
         window.contentView = host
-        func webView(in view: NSView) -> WKWebView? {
-            if let web = view as? WKWebView { return web }
-            return view.subviews.lazy.compactMap { webView(in: $0) }.first
-        }
-        func waitForBody(_ matches: (WKWebView?) -> Bool) async throws -> Bool {
-            let deadline = ContinuousClock.now.advanced(by: .seconds(8))
-            repeat {
+        window.orderFront(nil)
+        func waitForBody(_ matches: (WKWebView?) -> Bool) async throws {
+            try await waitForReader("message body") {
                 host.layoutSubtreeIfNeeded()
-                if matches(webView(in: host)) { return true }
-                try await Task.sleep(for: .milliseconds(50))
-            } while ContinuousClock.now < deadline
-            return false
+                return matches(self.descendant(WKWebView.self, in: host))
+            }
         }
-        let openedShortMessage = try await waitForBody { web in
-            guard let web else { return false }
-            return web.url != nil && !web.isLoading && web.frame.height > 0 && web.frame.height < 200
+        func choose(_ segment: Int) throws {
+            let picker = try XCTUnwrap(descendant(NSSegmentedControl.self, in: host))
+            picker.selectedSegment = segment
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
         }
-        XCTAssertTrue(openedShortMessage, "A short Safe message should open in a compact HTML view.")
-        message.id = UUID().uuidString
-        message.riskBand = .suspicious
-        host.rootView = reader(message)
-        let openedPlainText = try await waitForBody { $0 == nil }
-        XCTAssertTrue(openedPlainText, "Opening a warning should select its plain alternative.")
+        for band in [nil, .safe, .suspicious, .scam] as [TriageBand?] {
+            message.id = UUID().uuidString
+            message.riskBand = band
+            host.rootView = reader(message)
+            try await waitForBody { web in
+                guard let web else { return false }
+                return web.alphaValue > 0 && web.url != nil && !web.isLoading && (15..<200).contains(web.frame.height)
+            }
+            XCTAssertEqual(descendant(NSSegmentedControl.self, in: host)?.selectedSegment, 0)
+        }
+
+        try await waitForReader("Show Images on the flagged message") { self.controlAboveBody(in: host) != nil }
+        try clickControlAboveBody(in: host, window: window)
+        try await waitForReader("image permission on this message") { self.controlAboveBody(in: host) == nil }
+        try choose(1)
+        try await waitForReader("saved Reader preference") { defaults.string(forKey: "mail.lastVisualStyle") == "reader" }
+        XCTAssertNil(controlAboveBody(in: host))
+        try choose(2)
+        try await waitForBody { $0 == nil }
         message.riskBand = .safe
         host.rootView = reader(message)
-        let safeRevision = try await waitForBody { $0?.isLoading == false }
-        XCTAssertTrue(safeRevision)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(descendant(NSSegmentedControl.self, in: host)?.selectedSegment, 2)
+        XCTAssertEqual(defaults.string(forKey: "mail.lastVisualStyle"), "reader")
+
+        // A new host has no in-memory state from the previous reader.
+        message.id = UUID().uuidString
+        host = NSHostingView(rootView: reader(message))
+        window.contentView = host
+        try await waitForBody { $0?.isLoading == false }
+        XCTAssertEqual(descendant(NSSegmentedControl.self, in: host)?.selectedSegment, 1)
+        try await waitForReader("new message image permission") { self.controlAboveBody(in: host) != nil }
+        message.htmlBody = nil
+        host.rootView = reader(message)
+        try await waitForBody { $0 == nil }
+        XCTAssertNil(descendant(NSSegmentedControl.self, in: host))
+    }
+
+    func testWebLinksUseUpdatedRiskAndMailtoUsesTheSourceAccount() async throws {
+        let client = MailClient(directory: FileManager.default.temporaryDirectory)
+        let first = AccountSettings(), source = AccountSettings()
+        client.state.accounts = [AccountMailbox(settings: first), AccountMailbox(settings: source)]
+        let desk = Desk(client: client)
+        desk.location = .mail(.accountInbox(accountID: first.id))
+        var message = MessageItem()
+        message.accountID = source.id
+        message.htmlBody = "<p>Message with links.</p>"
+        var opened = [URL]()
+        func reader(_ message: MessageItem) -> some View {
+            Reader(message: message).environmentObject(client).environmentObject(desk).withFixtureContacts()
+                .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
+        }
+        let host = NSHostingView(rootView: reader(message))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 640),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await waitForReader("rendered message") {
+            host.layoutSubtreeIfNeeded()
+            guard let web = self.descendant(WKWebView.self, in: host) else { return false }
+            return web.alphaValue > 0 && web.url != nil && !web.isLoading
+        }
+        let web = try XCTUnwrap(descendant(WKWebView.self, in: host))
+        let renderer = try XCTUnwrap(web.navigationDelegate as? MailHTMLRenderer)
+        let url = try XCTUnwrap(URL(string: "https://studio.example/receipt"))
+        renderer.openLink?(url)
+        XCTAssertEqual(opened, [url])
+        renderer.openLink?(try XCTUnwrap(URL(string: "mailto:hello@studio.example?subject=My%20receipt")))
+        guard case let .compose(draft) = desk.sheet else { return XCTFail("Expected an editable draft") }
+        XCTAssertEqual(draft.accountID, source.id)
+        XCTAssertEqual(draft.to, "hello@studio.example")
+        XCTAssertEqual(draft.subject, "My receipt")
+
         message.riskBand = .scam
         host.rootView = reader(message)
-        let revisedWarning = try await waitForBody { $0 == nil }
-        XCTAssertTrue(revisedWarning, "A new warning on the current message should return to plain text.")
+        host.layoutSubtreeIfNeeded()
+        renderer.openLink?(url)
+        try await waitForReader("destination confirmation") { window.attachedSheet != nil }
+        XCTAssertEqual(opened, [url])
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let content = try XCTUnwrap(sheet.contentView)
+        let cancel = try XCTUnwrap(descendant(NSButton.self, in: content) { $0.title == "Cancel" })
+        cancel.performClick(nil)
+        try await waitForReader("cancelled confirmation") { window.attachedSheet == nil }
+        XCTAssertEqual(opened, [url])
+        renderer.openLink?(url)
+        try await waitForReader("second destination confirmation") { window.attachedSheet != nil }
+        let second = try XCTUnwrap(window.attachedSheet?.contentView)
+        let open = try XCTUnwrap(descendant(NSButton.self, in: second) { $0.title == "Open" })
+        open.performClick(nil)
+        try await waitForReader("confirmed external URL") { opened.count == 2 }
+        XCTAssertEqual(opened, [url, url])
+    }
+
+    // Each synthetic message has at most one button between the picker and its web view.
+    // SwiftUI draws this button inside the hosting view, so exercise it with a real mouse event.
+    private func controlAboveBody(in host: NSView) -> NSPoint? {
+        host.layoutSubtreeIfNeeded()
+        guard let picker = descendant(NSSegmentedControl.self, in: host),
+              let web = descendant(WKWebView.self, in: host) else { return nil }
+        let pickerFrame = picker.convert(picker.bounds, to: nil), webFrame = web.convert(web.bounds, to: nil)
+        guard pickerFrame.minY - webFrame.maxY > 24 else { return nil }
+        return NSPoint(x: pickerFrame.minX + 40, y: (pickerFrame.minY + webFrame.maxY) / 2)
+    }
+
+    private func clickControlAboveBody(in host: NSView, window: NSWindow) throws {
+        let point = try XCTUnwrap(controlAboveBody(in: host))
+        try click(at: point, in: window)
+    }
+
+    private func click(at point: NSPoint, in window: NSWindow) throws {
+        window.makeKey()
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+        }
+        let up = try event(.leftMouseUp)
+        NSApp.postEvent(up, atStart: true)
+        window.sendEvent(try event(.leftMouseDown))
+        if NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) != nil {
+            window.sendEvent(up)
+        }
+    }
+
+    private func descendant<T: NSView>(_ type: T.Type, in view: NSView,
+                                       matching: (T) -> Bool = { _ in true }) -> T? {
+        if let item = view as? T, matching(item) { return item }
+        for child in view.subviews {
+            if let item = descendant(type, in: child, matching: matching) { return item }
+        }
+        return nil
+    }
+
+    private func waitForReader(_ description: String, _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        while !condition() {
+            if ContinuousClock.now >= deadline {
+                XCTFail("Timed out waiting for " + description)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     func testAnnoyanceListFromAMessageAndFromTheSidebar() async throws {
@@ -590,11 +1378,11 @@ final class ScreenTests: XCTestCase {
         desk.location = .mail(.annoyance)
         XCTAssertEqual(desk.locationTitle, "Annoyance List")
         try await client.perform(.addAnnoyanceRule(.domain, "catalog.example"))
-        try await render(
+        try await renderInBothAppearances(
             AnnoyanceListEditor(sender: "orders@another.example")
                 .environmentObject(client).environmentObject(desk)
                 .frame(width: 470, height: 340).background(Color(nsColor: .windowBackgroundColor)),
-            width: 470, height: 340, name: "Annoyance List from a message", appearance: .aqua)
+            width: 470, height: 340, name: "Annoyance List from a message")
         try await render(
             AnnoyanceListEditor(sender: nil).environmentObject(client).environmentObject(desk)
                 .frame(width: 470, height: 340).background(Color(nsColor: .windowBackgroundColor)),
@@ -607,7 +1395,7 @@ final class ScreenTests: XCTestCase {
         mail.body = "Browse the new collection."
         mail.isAnnoyanceHeld = true
         mail.isAnnoyanceListed = true
-        try await render(
+        try await renderInBothAppearances(
             Reader(message: mail).environmentObject(client).environmentObject(desk),
             width: 540, height: 580, name: "Held message")
         XCTAssertEqual(client.state.annoyanceRules.map(\.value), ["catalog.example"])
@@ -625,7 +1413,7 @@ final class ScreenTests: XCTestCase {
         mail.body = "This week at the studio."
         mail.unsubscribeAvailable = true
         mail.unsubscribeListID = "dispatch.studio.example"
-        try await render(
+        try await renderInBothAppearances(
             Reader(message: mail).environmentObject(client).environmentObject(desk),
             width: 540, height: 580, name: "Newsletter unsubscribe")
 
@@ -645,10 +1433,22 @@ final class ScreenTests: XCTestCase {
         later.sender = "editor@other.example"
         XCTAssertFalse(job.matches(later))
 
-        try await render(
+        try await renderInBothAppearances(
             AnnoyanceListEditor(sender: nil).environmentObject(client),
             width: 470, height: 410, name: "Unsubscribe requests")
+        job.phase = .failed
+        XCTAssertFalse(job.hasBrowserHandoff)
+        job.handoffURL = URL(string: "https://studio.example/preferences")
+        job.detail = UnsubscribeBrowserReadiness.browserMissing.message
+        client.state.unsubscribeJobs = [job]
+        XCTAssertTrue(job.hasBrowserHandoff)
+        try await render(
+            AnnoyanceListEditor(sender: nil).environmentObject(client),
+            width: 470, height: 410, name: "Website unsubscribe recovery")
+        job.phase = .needsUser
+        XCTAssertTrue(job.hasBrowserHandoff)
         job.phase = .confirmed
+        XCTAssertFalse(job.hasBrowserHandoff)
         XCTAssertEqual(job.statusTitle, "Unsubscribed")
         job.confirmedAllMarketing = true
         XCTAssertEqual(job.statusTitle, "Unsubscribed from all marketing")
@@ -656,6 +1456,93 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(try UnsubscribeJob.companyRule(from: "news@github.io").kind, .sender)
         XCTAssertEqual(try UnsubscribeJob.companyRule(from: "news@xn--55qx5d.cn").kind, .sender)
         XCTAssertEqual(try UnsubscribeJob.companyRule(from: "news@company.co.uk").kind, .domain)
+    }
+
+    func testSyncFooterKeepsBackgroundActivityQuietAndPrioritizesIssues() {
+        var state = ClientState()
+        state.busy = true
+        state.syncProgress = "Updating folders · Personal"
+        state.status = "Inboxes checked · importing older mail"
+        let background = MailSyncIndicator(state: state, manualCheckVisible: false)
+        XCTAssertEqual(background, .idle)
+        XCTAssertEqual(background.title, "Mail Sync")
+
+        let manual = MailSyncIndicator(state: state, manualCheckVisible: true)
+        XCTAssertEqual(manual, .checking)
+        XCTAssertEqual(manual.title, "Checking mail…")
+
+        state.accountSync["personal"] = AccountSyncStatus(issue: "The mailbox is offline.")
+        XCTAssertEqual(MailSyncIndicator(state: state, manualCheckVisible: true), .issue)
+        state.accountSync.removeAll()
+        state.syncFailure = "Could not read the local mail index."
+        XCTAssertEqual(MailSyncIndicator(state: state, manualCheckVisible: false), .issue)
+        XCTAssertEqual(MailSyncIndicator(state: state, manualCheckVisible: true), .issue)
+    }
+
+    func testGetMailDelaysFeedbackAndPreservesTheLoadedPage() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let client = MailClient(directory: directory)
+        client.environment.schedulesBackgroundWork = false
+        try await client.perform(.start)
+        var account = AccountSettings()
+        account.name = "Synthetic inbox"
+        account.address = "reader@example.invalid"
+        try await client.storeAccount(account)
+        let desk = Desk(client: client)
+        await desk.refreshList()
+        await desk.refreshList(more: true)
+        XCTAssertEqual(client.limit, 200)
+
+        // Get Mail joins an existing check. Control its completion independently of disk and network speed.
+        client.syncTask = Task {}
+        var showedFeedback = false
+        let observation = desk.objectWillChange.sink {
+            if desk.manualCheckVisible { showedFeedback = true }
+        }
+        defer { observation.cancel() }
+        await desk.sync()
+        XCTAssertFalse(showedFeedback)
+        XCTAssertFalse(desk.syncing)
+        XCTAssertEqual(client.limit, 200)
+
+        let gate = AsyncStream<Void>.makeStream()
+        client.syncTask = Task { for await _ in gate.stream {} }
+        let started = ContinuousClock.now
+        let check = Task { await desk.sync() }
+        let deadline = started + .seconds(5)
+        while !desk.manualCheckVisible, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(desk.syncing)
+        XCTAssertTrue(desk.manualCheckVisible)
+        XCTAssertGreaterThanOrEqual(started.duration(to: .now), .milliseconds(600))
+        gate.continuation.finish()
+        await check.value
+        XCTAssertFalse(desk.syncing)
+        XCTAssertFalse(desk.manualCheckVisible)
+        XCTAssertEqual(client.limit, 200)
+    }
+
+    func testCompactFooterAndSyncDetailsDuringBackgroundImport() async throws {
+        let client = MailClient(directory: FileManager.default.temporaryDirectory)
+        client.environment.schedulesBackgroundWork = false
+        var account = AccountSettings()
+        account.name = "Personal"
+        client.state.accounts = [AccountMailbox(settings: account)]
+        client.state.busy = true
+        client.state.syncProgress = "Updating Personal · Archive"
+        client.state.accountSync[account.id] = AccountSyncStatus(
+            lastInboxCheck: Date(timeIntervalSince1970: 1_798_000_000), remainingInboxHeaders: 142)
+        let view = VStack(alignment: .leading, spacing: 0) {
+            MailSyncFooter(client: client, manualCheckVisible: false).frame(width: 170)
+            Divider()
+            MailSyncDetails(client: client)
+        }
+        .frame(width: 320, height: 200)
+        .background(Color(nsColor: .windowBackgroundColor))
+        try await renderInBothAppearances(view, width: 320, height: 200,
+            name: "Compact sync footer and import details")
     }
 
     func testSyncDetailsShowLastSuccessfulCheckEvenAfterAnAccountError() async throws {
@@ -691,6 +1578,11 @@ final class ScreenTests: XCTestCase {
         desk.starting = false
         let workspace = Workspace().environmentObject(client).environmentObject(desk)
         try await render(workspace, width: 1160, height: 720, name: "Onboarding")
+        try await render(WelcomeGuide().environmentObject(client), width: 560, height: 480, name: "Welcome to Daymail")
+        client.environment.unsubscribeBrowser = WelcomeBrowserFixture(result: .browserMissing)
+        client.environment.codexStatus = { .unavailable }
+        try await render(WelcomeGuide(initialStep: .checks).environmentObject(client),
+                         width: 560, height: 480, name: "Welcome setup checks")
         try await render(Preferences().environmentObject(client).environmentObject(desk), width: 580, height: 565, name: "Settings")
 
         var message = MessageItem()
@@ -719,6 +1611,58 @@ final class ScreenTests: XCTestCase {
         rule.destination = "Reading"
         try await render(RuleEditor(rule: rule).environmentObject(client),
                          width: 490, height: 440, name: "Exact filing rule")
+    }
+
+    func testWelcomeCopiesLocalRepairPromptAndRechecksFixedSetup() async throws {
+        let client = MailClient(directory: FileManager.default.temporaryDirectory)
+        client.environment.unsubscribeBrowser = WelcomeBrowserFixture(result: .browserMissing)
+        client.environment.codexStatus = { .authentication }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let session = UnsubscribeSetupSession()
+        await session.check(using: client)
+        XCTAssertEqual(session.browser, .browserMissing)
+        XCTAssertFalse(session.checking)
+        session.copyRepairPrompt(to: pasteboard)
+        XCTAssertTrue(session.copied)
+        let prompt = try XCTUnwrap(pasteboard.string(forType: .string))
+        XCTAssertTrue(prompt.contains(try XCTUnwrap(UnsubscribeBrowserReadiness.browserMissing.repairPrompt)))
+        XCTAssertTrue(prompt.contains(CodexCLIStatus.authentication.message))
+        client.environment.unsubscribeBrowser = WelcomeBrowserFixture(result: .ready)
+        client.environment.codexStatus = { .ready }
+        await session.check(using: client)
+        XCTAssertEqual(client.state.codexReady, true)
+        XCTAssertEqual(session.browser, .ready)
+        XCTAssertFalse(session.copied)
+        XCTAssertNil(session.repairPrompt)
+    }
+
+    func testWelcomePickerDiscoversAnAppleMailAccountAndGuideShowsItsConnection() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let client = MailClient(directory: directory)
+        client.environment.schedulesBackgroundWork = false
+        client.environment.appleMailAccounts = {
+            [AppleMailAccount(id: "fixture", name: "Synthetic inbox", addresses: ["inbox@example.invalid"])]
+        }
+        try await client.perform(.start)
+        let rect = NSRect(x: 0, y: 0, width: 580, height: 620)
+        let window = NSWindow(contentRect: rect, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: AppleMailAccountPicker().environmentObject(client)
+            .frame(width: rect.width, height: rect.height))
+        window.makeKeyAndOrderFront(nil)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while client.state.appleMailAccounts.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let choice = try XCTUnwrap(client.state.appleMailAccounts.first)
+        try await client.perform(.connectAppleMailAccount(id: choice.id, address: try XCTUnwrap(choice.addresses.first)))
+        XCTAssertEqual(client.state.accounts.map(\.settings.appleMailAccountID), ["fixture"])
+        try await render(WelcomeGuide().environmentObject(client), width: 560, height: 480,
+                         name: "Welcome with a connected mailbox")
+        XCTAssertTrue(client.state.shouldShowWelcome)
     }
 
     func testReplyAllUsesReplyToAndExcludesOwnAddresses() throws {
@@ -984,20 +1928,33 @@ final class ScreenTests: XCTestCase {
         }
     }
 
+    private func renderInBothAppearances<V: View>(_ view: V, width: CGFloat, height: CGFloat, name: String) async throws {
+        try await render(view, width: width, height: height, name: name, appearance: .aqua)
+        try await render(view, width: width, height: height, name: "\(name) dark", appearance: .darkAqua)
+    }
+
     private func render<V: View>(_ view: V, width: CGFloat, height: CGFloat, name: String,
-                                 appearance: NSAppearance.Name? = nil) async throws {
+                                 appearance: NSAppearance.Name? = nil, doubleResolution: Bool = false) async throws {
         let rect = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: rect, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         if let appearance { window.appearance = NSAppearance(named: appearance) }
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let host = NSHostingView(rootView: view.frame(width: width, height: height))
+        let host = NSHostingView(rootView: view.withFixtureContacts().frame(width: width, height: height))
         window.contentView = host
         host.frame = rect
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         host.displayIfNeeded()
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+        let bitmap: NSBitmapImageRep
+        if doubleResolution {
+            bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * 2),
+                pixelsHigh: Int(height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            bitmap.size = rect.size
+        } else {
+            bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+        }
         host.cacheDisplay(in: rect, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         XCTAssertGreaterThan(png.count, 8_000, "The native view should render visible controls")

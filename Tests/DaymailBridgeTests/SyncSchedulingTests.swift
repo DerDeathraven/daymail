@@ -1,5 +1,7 @@
+import Combine
 import Foundation
 import MailStore
+import SQLite3
 import Testing
 @testable import DaymailBridge
 @testable import MailTransportKit
@@ -15,6 +17,7 @@ private actor SyncMailboxes {
   func resumeLargeInbox() { pauseLargeInbox = false }
   func addArrival() { largeCount += 1 }
   func failProvider(_ enabled: Bool) { refuseProvider = enabled }
+  func takeVisits(_ account: String) -> Set<String> { visited.removeValue(forKey: account) ?? [] }
 
   func execute(_ request: AppleMailRequest) async throws -> Data {
     let account = try #require(request.accountID)
@@ -30,7 +33,7 @@ private actor SyncMailboxes {
       return try reply(true)
     case "folders":
       return try reply([["name": "INBOX", "role": "inbox"],
-                        ["name": "A"], ["name": "B"], ["name": "C"], ["name": "D"]])
+                        ["name": "A", "role": "sent"], ["name": "B"], ["name": "C"], ["name": "D"]])
     case "inventory":
       visited[account, default: []].insert(folder)
       if account == "large", folder == "INBOX", pauseLargeInbox {
@@ -152,4 +155,179 @@ func manualRefreshDuringPollingChecksProviderAgainAndKeepsCachedInboxOnProviderE
   try await client.perform(.synchronize)
   #expect(await mail.providerChecks["large"] == 3)
   #expect(client.state.accountSync[large.id]?.issue == nil && client.syncIssues.isEmpty)
+}
+
+@MainActor @Test
+func fastFollowupsCheckInboxesAndPendingFoldersBeforeRepeatingMaintenance() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let mail = SyncMailboxes()
+  let client = syncTestClient(directory: directory, mail: mail)
+  try await client.perform(.start)
+  let account = try await linkedFixture("small", client: client)
+
+  await client.backgroundSync()
+  #expect(await mail.takeVisits("small") == ["INBOX", "A", "B"])
+  await client.backgroundSync()
+  #expect(await mail.takeVisits("small") == ["INBOX", "C", "D"])
+  await client.backgroundSync()
+  #expect(await mail.takeVisits("small") == ["INBOX"])
+  #expect(await mail.providerChecks["small"] == 1)
+
+  client.scheduleSentRefresh(account: account.id)
+  await client.backgroundSync()
+  #expect(await mail.takeVisits("small") == ["INBOX", "A"])
+  client.lastSecondaryFolderCheck[account.id + "/D"] = .now - .seconds(91)
+  await client.backgroundSync()
+  #expect(await mail.takeVisits("small") == ["INBOX", "D"])
+
+  try await client.perform(.synchronize)
+  #expect(await mail.takeVisits("small") == ["INBOX", "A", "B"])
+  #expect(await mail.providerChecks["small"] == 2)
+}
+
+@MainActor @Test
+func onlyVisibleSyncIssueChangesPublish() {
+  let client = MailClient()
+  var publications = 0
+  let observation = client.objectWillChange.sink { publications += 1 }
+  defer { observation.cancel() }
+  client.setSyncIssue(nil, account: "test", operation: "inbox")
+  client.setSyncIssue("Inbox error", account: "test", operation: "inbox")
+  client.setSyncIssue("Inbox error", account: "test", operation: "inbox")
+  client.setSyncIssue("Other error", account: "test", operation: "secondary")
+  #expect(publications == 1 && client.state.accountSync["test"]?.issue == "Inbox error")
+  client.setSyncIssue(nil, account: "test", operation: "inbox")
+  #expect(publications == 2 && client.state.accountSync["test"]?.issue == "Other error")
+  client.setSyncIssue(nil, account: "test", operation: "secondary")
+  #expect(publications == 3 && client.state.accountSync["test"]?.issue == nil)
+}
+
+@Test
+func folderSyncPagesPreserveUIDOrderingAcrossDuplicatesAndNamespaceChanges() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let store = try MessageStore(file: directory.appending(path: "Mail.sqlite"))
+  let account = UUID()
+  let known = (1...80).map { UInt32($0 * 2) }
+  for uid in known {
+    let row = IndexedMessage(location: MailLocation(account, "INBOX", 7, uid), timestamp: Int64(uid),
+      sender: "test@example.org", subject: "Synthetic", snippet: "", read: false, flagged: false,
+      historical: true, complete: false, header: Data())
+    try await store.upsert(row, body: nil, text: "")
+  }
+  // UID 2 vanished, the remaining even UIDs were cached, and the incoming list is unordered.
+  let missing = (1...80).map { UInt32($0 * 2 - 1) }
+  let uids = Array(known.dropFirst()) + missing + [139, 151, 160]
+  let inventory = FolderInventory(uidValidity: 7, uids: uids)
+  let previous = ScopeMarker(validity: 7, highUID: 140)
+  let regular = try await MailClient.planFolderSync(inventory, account: account, folder: "INBOX", repository: store,
+    previous: previous, flagOffset: 32, linked: true, arrivalsOnly: false)
+  #expect(regular.baseline == 140 && regular.pending == 80)
+  #expect(regular.headers == Array(missing.reversed().prefix(64)))
+  #expect(regular.flags == Array(known.reversed().dropFirst(32).prefix(32)) && regular.nextOffset == 64)
+  #expect(try await store.byLocation(MailLocation(account, "INBOX", 7, 2)) == nil)
+
+  let worker = try await MailClient.planFolderSync(inventory, account: account, folder: "INBOX", repository: store,
+    previous: previous, flagOffset: 0, linked: true, arrivalsOnly: true)
+  #expect(worker.headers == missing.reversed().filter { $0 > 140 })
+  #expect(worker.pending == worker.headers.count && worker.flags.isEmpty)
+  let rollover = try await MailClient.planFolderSync(FolderInventory(uidValidity: 8, uids: [4, 2]),
+    account: account, folder: "INBOX", repository: store, previous: previous, flagOffset: 64,
+    linked: true, arrivalsOnly: true)
+  #expect(rollover.baseline == 4 && rollover.pending == 0 && rollover.headers.isEmpty)
+  #expect(try await store.byLocation(MailLocation(account, "INBOX", 7, 160)) == nil)
+}
+
+@MainActor @Test
+func backgroundAlertWorkerChecksOnlyNewInboxMailAndRetriesAfterHandoff() async throws {
+  @MainActor final class Access {
+    var appleMail = false
+    var broker = false
+  }
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let mail = SyncMailboxes()
+  await mail.resumeLargeInbox()
+  let front = syncTestClient(directory: directory, mail: mail)
+  try await front.perform(.start)
+  let account = try await linkedFixture("large", client: front)
+  var delivered: [MailAlertEvent] = []
+  front.configureAlerts(mode: { .all }) { delivered.append($0) }
+  try await front.perform(.synchronize)
+  #expect(delivered.isEmpty)
+  _ = await mail.takeVisits("large")
+
+  let worker = syncTestClient(directory: directory, mail: mail)
+  let access = Access()
+  worker.configureAlerts(mode: { .all }) { event in
+    if !access.broker { throw StoreError("Test delivery unavailable") }
+    delivered.append(event)
+  }
+  try await worker.startAlertWorker(mayCheckAppleMail: { access.appleMail })
+  await mail.addArrival()
+  await worker.pollAlertInboxes()
+  #expect(await mail.takeVisits("large").isEmpty)
+  access.appleMail = true
+  await worker.pollAlertInboxes()
+  #expect(await mail.takeVisits("large") == ["INBOX"])
+  #expect(delivered.isEmpty)
+  let pending = try await worker.repository.pendingArrivalAlerts()
+  #expect(pending.count == 1)
+  let id = try #require(pending.first)
+  #expect(try await worker.eligibleMailAlert(id: id, accountID: UUID().uuidString) == nil)
+  access.broker = true
+  await worker.pollAlertInboxes()
+  #expect(delivered.map(\.id) == [id])
+  #expect(delivered.first?.accountID == account.id)
+  #expect(try await worker.repository.pendingArrivalAlerts().isEmpty)
+  let restarted = syncTestClient(directory: directory, mail: mail)
+  restarted.configureAlerts(mode: { .all }) { delivered.append($0) }
+  try await restarted.perform(.start)
+  try await restarted.perform(.synchronize)
+  #expect(delivered.count == 1)
+}
+
+@MainActor @Test
+func emptyLibraryStopsPollingAndClearsTheLastAccountsStatus() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let client = syncTestClient(directory: directory, mail: SyncMailboxes())
+  try await client.perform(.start)
+  let account = try await linkedFixture("small", client: client)
+  client.environment.schedulesBackgroundWork = true
+  client.scheduleNextSync(after: .seconds(90))
+  let scheduled = try #require(client.timer)
+  client.state.syncFailure = "Sync failed"
+  client.state.status = "Sync failed"
+  try await client.perform(.removeAccount(account.id))
+  #expect(scheduled.isCancelled && client.timer == nil)
+  #expect(client.state.syncFailure == nil && client.state.status.isEmpty)
+  client.scheduleNextSync(after: .zero)
+  #expect(client.timer == nil)
+  let previousListGeneration = client.listGeneration
+  await client.backgroundSync()
+  #expect(client.listGeneration == previousListGeneration)
+}
+
+@MainActor @Test
+func failedPassRemainsVisibleUntilTheNextSuccessfulCheck() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let client = syncTestClient(directory: directory, mail: SyncMailboxes())
+  try await client.perform(.start)
+  _ = try await linkedFixture("small", client: client)
+
+  // Temporarily make the list query fail in this synthetic library.
+  var db: OpaquePointer?
+  try #require(sqlite3_open_v2(directory.appending(path: "Mail.sqlite").path, &db,
+                               SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+  defer { sqlite3_close(db) }
+  try #require(sqlite3_exec(db, "ALTER TABLE messages RENAME TO unavailable", nil, nil, nil) == SQLITE_OK)
+  await client.backgroundSync()
+  #expect(client.state.syncFailure != nil && !client.state.busy && client.state.syncProgress == nil)
+  try #require(sqlite3_exec(db, "ALTER TABLE unavailable RENAME TO messages", nil, nil, nil) == SQLITE_OK)
+  try await client.perform(.synchronize)
+  #expect(client.state.syncFailure == nil && client.syncIssues.isEmpty)
 }

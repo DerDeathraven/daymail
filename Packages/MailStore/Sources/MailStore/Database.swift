@@ -36,8 +36,8 @@ final class Database {
     guard sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK else { throw failure() }
   }
 
-  func transaction<T>(_ block: () throws -> T) throws -> T {
-    try execute("BEGIN IMMEDIATE")
+  func transaction<T>(readOnly: Bool = false, _ block: () throws -> T) throws -> T {
+    try execute(readOnly ? "BEGIN DEFERRED" : "BEGIN IMMEDIATE")
     do {
       let value = try block()
       try execute("COMMIT")
@@ -49,6 +49,16 @@ final class Database {
   }
 
   func query<T>(_ sql: String, _ values: [Cell], map: (OpaquePointer) throws -> T) throws -> [T] {
+    var rows: [T] = []
+    try scan(sql, values) { statement in
+      rows.append(try map(statement))
+      return true
+    }
+    return rows
+  }
+
+  /// Finalize the statement as soon as the caller has collected a page.
+  func scan(_ sql: String, _ values: [Cell], while consume: (OpaquePointer) throws -> Bool) throws {
     var statement: OpaquePointer?
     guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
       throw failure()
@@ -72,11 +82,10 @@ final class Database {
       }
       guard status == SQLITE_OK else { throw failure() }
     }
-    var rows: [T] = []
     while true {
       switch sqlite3_step(statement) {
-      case SQLITE_ROW: rows.append(try map(statement))
-      case SQLITE_DONE: return rows
+      case SQLITE_ROW: if try !consume(statement) { return }
+      case SQLITE_DONE: return
       default: throw failure()
       }
     }

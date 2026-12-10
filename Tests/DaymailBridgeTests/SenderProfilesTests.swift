@@ -31,7 +31,10 @@ func profileSourcePreviewStaysInItsAccountAndPreservesTheDraft() async throws {
 
   let preview = try await client.profileSource(accountID: account.id, id: id)
   #expect(preview.id == id && preview.body == mail.text)
-  #expect(client.authenticatedDomain(for: preview) == "studio.example")
+  try await client.maintainProfiles(limit: 10)
+  let profile = try #require(try await client.senderProfile(accountID: account.id,
+      address: "maya@studio.example", selectedMessageID: id))
+  #expect(client.authenticatedDomain(for: profile) == "studio.example")
   #expect(try await !client.required(id).read)
   #expect(client.state.selected == nil && client.state.editingDraft == draft)
   await #expect(throws: StoreError.self) {
@@ -39,7 +42,7 @@ func profileSourcePreviewStaysInItsAccountAndPreservesTheDraft() async throws {
   }
   account.trustedAuthService = nil
   try await client.storeAccount(account)
-  #expect(client.authenticatedDomain(for: preview) == nil)
+  #expect(client.authenticatedDomain(for: profile) == nil)
   #expect(client.transports.isEmpty)
 }
 

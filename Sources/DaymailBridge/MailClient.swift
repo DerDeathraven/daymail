@@ -48,8 +48,6 @@ struct MailHeader: Codable, Sendable {
   var messageID: String?
   var references: [String]
   var bcc: [String]?
-  var authenticatedSenderDomain: String?
-  var authenticationService: String?
 }
 struct ScopeMarker: Codable, Sendable {
   var validity: UInt32
@@ -64,6 +62,14 @@ public final class MailClient: ObservableObject {
   let directory: URL
   var repository: (any MailRepository)!
   var intelligence: IntelligenceEngine!
+  public var beforeOpeningStore: (@MainActor () async throws -> Void)?
+  var alertMode: @MainActor () -> MailAlertMode? = { nil }
+  var deliverAlert: (@MainActor (MailAlertEvent) async throws -> Void)?
+  var deliveringAlertIDs = Set<String>()
+  var alertDeliveryFailed = false
+  var isAlertWorker = false
+  var alertAssessmentTask: Task<Void, Never>?
+  var mayCheckAppleMail: @MainActor () -> Bool = { true }
   private var startupTask: Task<Void, Error>?
   var started = false, syncing = false, analyzing = false, draining = false
   var operationIDs = Set<String>()
@@ -85,6 +91,7 @@ public final class MailClient: ObservableObject {
   var flagIntents: [String: FlagIntent] = [:]
   var flagCursor: [String: Int] = [:]
   var secondaryFolderCursor: [String: Int] = [:]
+  var lastSecondaryFolderCheck: [String: ContinuousClock.Instant] = [:]
   var lastFolderDiscovery: [String: Date] = [:]
   var lastProviderRequest: [String: Date] = [:]
   var headerBacklogs = Set<String>()
@@ -105,6 +112,9 @@ public final class MailClient: ObservableObject {
   var archiveTimer: Task<Void, Never>?
   var profileTimer: Task<Void, Never>?
   var analysisWakeRequested = false
+  var activeSummaryConversationID: String?
+  var summaryProgressGeneration = 0
+  var summaryWorkerPaused = false
   var preferences = CloudPreferences()
   static let apiKeyID = UUID(uuidString: "4244E11D-B8C5-4A08-BF03-C697B7E33637")!
 
@@ -116,7 +126,10 @@ public final class MailClient: ObservableObject {
   func start() async throws {
     if let startupTask { return try await startupTask.value }
     guard !started else { return }
-    let task = Task { try await self.loadMailbox() }
+    let task = Task {
+      try await self.beforeOpeningStore?()
+      try await self.loadMailbox()
+    }
     startupTask = task
     defer { startupTask = nil }
     try await task.value
@@ -131,8 +144,12 @@ public final class MailClient: ObservableObject {
       try MessageStore(file: databaseFile)
     }.value
     intelligence = try IntelligenceEngine(directory: directory.appending(path: "Intelligence"))
-    for f in try await repository.values(FlagIntent.self, bucket: "flags") {
-      flagIntents[f.id] = f
+    if !isAlertWorker {
+      for f in try await repository.values(FlagIntent.self, bucket: "flags") { flagIntents[f.id] = f }
+      let history = try await repository.values(FilingEvent.self, bucket: "activity")
+      for event in history { events[event.display.id] = event }
+      state.activity = events.values.map(\.display).sorted { $0.date > $1.date }
+      for copy in try await repository.values(DraftCopy.self, bucket: "draftcopy") { draftCopies[copy.draft.id] = copy }
     }
     for a in try await repository.values(AccountMailbox.self, bucket: "account") {
       accounts[a.id] = a
@@ -140,18 +157,17 @@ public final class MailClient: ObservableObject {
         state.accountSync[a.id, default: .init()].lastInboxCheck = date
       }
     }
-    for e in try await repository.values(FilingEvent.self, bucket: "activity") {
-      events[e.display.id] = e
-    }
     for e in try await repository.values(ReviewLabel.self, bucket: "evaluation-v1") {
       labels[e.message] = e
     }
     for e in try await repository.values(OutboxEntry.self, bucket: "outbox") {
       entries[e.draft.id] = e
     }
-    try await restoreUnsubscribeJobs()
-    for e in try await repository.values(DraftCopy.self, bucket: "draftcopy") {
-      draftCopies[e.draft.id] = e
+    if isAlertWorker {
+      // Body fetches may stage a receipt for the foreground app to verify later.
+      for job in try await repository.values(UnsubscribeJob.self, bucket: "unsubscribe") { unsubscribeJobs[job.id] = job }
+    } else {
+      try await restoreUnsubscribeJobs()
     }
     preferences =
       try await repository.values(CloudPreferences.self, bucket: "preferences").first
@@ -160,10 +176,11 @@ public final class MailClient: ObservableObject {
       try await repository.values([String: [String: String]].self, bucket: "roles").first ?? [:]
     markers = try await repository.values([String: ScopeMarker].self, bucket: "sync").first ?? [:]
     state.analysisPromptVersion = AnalysisPromptVersion.current
+    state.rules = try await repository.values(FilingRule.self, bucket: "rule")
+    if isAlertWorker { return }
     for account in accounts.values {
       try await updateArchiveExclusions(account)
     }
-    state.rules = try await repository.values(FilingRule.self, bucket: "rule")
     state.annoyanceRules = try await repository.annoyanceRules()
     state.drafts = try await repository.values(ComposeDraft.self, bucket: "draft").filter {
       entries[$0.id] == nil
@@ -171,6 +188,14 @@ public final class MailClient: ObservableObject {
     refreshState()
     try await refreshAI()
     try await list()
+    // Remember the initial decision even if an account is later added or removed.
+    if let show = try await repository.value(Bool.self, bucket: "onboarding", key: "showWelcome") {
+      state.shouldShowWelcome = show
+    } else {
+      let show = accounts.isEmpty
+      try await repository.put(show, bucket: "onboarding", key: "showWelcome")
+      state.shouldShowWelcome = show
+    }
     guard environment.schedulesBackgroundWork else { return }
     await recoverUnsubscribeConfirmations()
     try await recoverRejectedUnsubscribes()
@@ -180,7 +205,7 @@ public final class MailClient: ObservableObject {
     archiveTimer = Task(priority: .utility) { [weak self] in
       while !Task.isCancelled {
         guard self != nil else { return }
-        await self?.processAnalysis(archiveLimit: 6, profileLimit: 2)
+        await self?.processAnalysis(archiveLimit: 6, profileLimit: 2, mailSummaryLimit: 4)
         do { try await Task.sleep(for: .seconds(30)) } catch { return }
       }
     }
@@ -195,6 +220,9 @@ public final class MailClient: ObservableObject {
     if !started { try await start() }
     switch action {
     case .start: break
+    case .dismissWelcome:
+      try await repository.put(false, bucket: "onboarding", key: "showWelcome")
+      state.shouldShowWelcome = false
     case .discoverAppleMailAccounts: try await discoverAppleMailAccounts()
     case .connectAppleMailAccount(let id, let address):
       try await connectAppleMailAccount(id: id, address: address)
@@ -252,6 +280,20 @@ public final class MailClient: ObservableObject {
       try await refreshVisible(id)
       analysisWakeRequested = true
       await processAnalysis()
+    case .prioritizeThreadSummaries(let id):
+      guard selectionRequest == id, let anchor = state.selected, anchor.id == id else { throw CancellationError() }
+      let count = try await repository.promoteMailSummaries(for: id, held: anchor.isAnnoyanceHeld)
+      guard count > 0 else {
+        await refreshThreadSummaryProgress()
+        throw CancellationError()
+      }
+      if selectionRequest == id, state.selected?.id == id {
+        state.status = count == 1 ? "Moved 1 email summary to the front of the queue." :
+          "Moved \(count) email summaries to the front of the queue."
+      }
+      analysisWakeRequested = true
+      Task(priority: .utility) { await self.processAnalysis() }
+      await refreshThreadSummaryProgress()
     case .reviewPrediction(let id, let correct, let missed):
       let r = try await required(id)
       guard assessment(r).result != nil else { throw StoreError("Analyze this message first.") }
@@ -308,13 +350,17 @@ public final class MailClient: ObservableObject {
       refreshAPIKeyStatus()
       try await refreshAI()
     case .installModel:
+      guard !state.isInstallingModel else { return }
+      state.isInstallingModel = true
       state.modelStatus = "Downloading and verifying the local model…"
       do { try await intelligence.installModel() } catch {
+        state.isInstallingModel = false
         try await refreshAI()
         throw error
       }
+      state.isInstallingModel = false
       try await refreshAI()
-      Task { await self.processAnalysis() }
+      Task { await self.processAnalysis(mailSummaryLimit: 4) }
     case .removeModel:
       try await intelligence.removeModel()
       try await refreshAI()
@@ -332,7 +378,6 @@ public final class MailClient: ObservableObject {
     state.outboxStatus = entries.mapValues {
       $0.note.isEmpty ? $0.phase.rawValue.capitalized : $0.note
     }
-    state.activity = events.values.map(\.display).sorted { $0.date > $1.date }
     let categories = FilingValidation.approvedLocalCategories.sorted()
     state.evaluationStatus =
       categories.isEmpty
@@ -354,12 +399,17 @@ public final class MailClient: ObservableObject {
   }
   public func refreshCodexStatus() async {
     let status = await environment.codexStatus()
-    if !Task.isCancelled { state.codexStatus = status.message }
+    if !Task.isCancelled {
+      state.codexStatus = status.message
+      state.codexReady = status == .ready
+    }
   }
   func refreshAI() async throws {
-    state.modelInstalled = await intelligence.modelInstalled()
-    state.modelStatus =
-      state.modelInstalled ? "Ready on this Mac" : "Local model needs installation"
+    await updateSummaryModelAvailability(await intelligence.modelInstalled())
+    if !state.isInstallingModel {
+      state.modelStatus =
+        state.modelInstalled ? "Ready on this Mac" : "Local model needs installation"
+    }
     state.budget = preferences.budget
     state.cloudModel = preferences.model
     state.spending = await intelligence.monthlySpendUSD()
@@ -378,8 +428,8 @@ public final class MailClient: ObservableObject {
     }
     return message
   }
-  func assessment(_ r: IndexedMessage) -> StoredAssessment {
-    r.analysis.flatMap { try? JSONDecoder().decode(StoredAssessment.self, from: $0) }
+  nonisolated func assessment(_ r: IndexedMessage, decoder: JSONDecoder = JSONDecoder()) -> StoredAssessment {
+    r.analysis.flatMap { try? decoder.decode(StoredAssessment.self, from: $0) }
       ?? StoredAssessment()
   }
   func applyCorrection(_ correction: Correction, to id: String) async throws {
@@ -405,7 +455,17 @@ public final class MailClient: ObservableObject {
     item.canUndo = origin != nil && destination != nil
     let e = FilingEvent(display: item, message: message, origin: origin, destination: destination)
     try await repository.put(e, bucket: "activity", key: item.id)
-    events[item.id] = e
-    refreshState()
+    recordActivity(e)
+  }
+
+  /// Commits can finish out of order, and a verified move replaces its earlier audit entry.
+  func recordActivity(_ event: FilingEvent) {
+    let item = event.display
+    let previous = events.updateValue(event, forKey: item.id)
+    var history = state.activity
+    if previous != nil { history.removeAll { $0.id == item.id } }
+    let position = history.firstIndex { $0.date <= item.date } ?? history.endIndex
+    history.insert(item, at: position)
+    state.activity = history
   }
 }

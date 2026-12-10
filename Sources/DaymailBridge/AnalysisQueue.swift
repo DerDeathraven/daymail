@@ -24,11 +24,13 @@ extension MailClient {
   }
 
   /// One model consumer. Explicit requests and new arrivals are checked between archive items.
-  func processAnalysis(archiveLimit: Int = 0, profileLimit: Int = 0) async {
+  func processAnalysis(archiveLimit: Int = 0, profileLimit: Int = 0, mailSummaryLimit: Int = 0) async {
     guard !analyzing else { return }
     analyzing = true
     defer { analyzing = false }
-    guard await intelligence.modelInstalled() else {
+    let installed = await intelligence.modelInstalled()
+    await updateSummaryModelAvailability(installed)
+    guard installed else {
       state.archiveAnalysisStatus = "Waiting for the local model."
       return
     }
@@ -36,6 +38,7 @@ extension MailClient {
       var batch: ArraySlice<IndexedMessage>?
       var archived = 0
       var remainingProfiles = profileLimit
+      var remainingSummaries = mailSummaryLimit
       var changed = false
       var waitingForSync = false
       var archiveDeferral: String?
@@ -43,7 +46,19 @@ extension MailClient {
         analysisWakeRequested = false
         guard ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue else {
           state.archiveAnalysisStatus = "Paused while the Mac cools down."
+          await setSummaryWorkerPaused(true)
           break
+        }
+        if let promoted = try await repository.nextPromotedMailSummary(now: Date(), cachedOnly: syncing) {
+          let paused = await intelligence.memoryUnderPressure()
+          await setSummaryWorkerPaused(paused)
+          if analysisWakeRequested { continue }
+          if !paused {
+            try await processMailSummary(promoted)
+            continue
+          }
+        } else if summaryWorkerPaused {
+          await setSummaryWorkerPaused(await intelligence.memoryUnderPressure())
         }
         let row: IndexedMessage
         let reason: AnalysisReason
@@ -53,9 +68,24 @@ extension MailClient {
         } else if let fresh = try await repository.nextAnalysis(historical: false) {
           row = fresh
           reason = .arrival
+        } else if remainingSummaries > 0,
+          let work = try await repository.nextMailSummary(now: Date(), cachedOnly: syncing, includeHistorical: archiveLimit > 0,
+                                                         readerMessageIDs: readerMessagesAwaitingSummary) {
+          guard await canPrepareSummary(historical: work.historical) else {
+            remainingSummaries = 0
+            continue
+          }
+          if analysisWakeRequested { continue }
+          remainingSummaries -= 1
+          try await processMailSummary(work)
+          continue
         } else if remainingProfiles > 0,
           let work = try await repository.nextProfileSummary(now: Date(), cachedOnly: syncing) {
-          guard await canAnalyzeArchive() else { break }
+          guard await canPrepareSummary(historical: work.message.historical) else {
+            remainingProfiles = 0
+            continue
+          }
+          if analysisWakeRequested { continue }
           remainingProfiles -= 1
           try await processProfileSummary(work)
           continue
@@ -88,6 +118,8 @@ extension MailClient {
           reason = .archive
           state.archiveAnalysisStatus = "Checking older mail · \(archived + 1) of up to \(archiveLimit)"
         }
+        // A toolbar action can arrive while a database or capacity check is suspended.
+        if analysisWakeRequested { continue }
         do {
           switch try await analyzeMessage(row, reason: reason) {
           case .completed:
@@ -124,6 +156,21 @@ extension MailClient {
        ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue {
       Task { await self.processAnalysis() }
     }
+  }
+
+  private var readerMessagesAwaitingSummary: [String] {
+    guard let selected = state.selected else { return [] }
+    let pending = state.conversation.reversed().lazy.filter {
+      $0.id != selected.id && $0.logicalSummaryKey != nil && $0.savedMessageSummary == nil
+    }
+    let anchor = selected.logicalSummaryKey != nil && selected.savedMessageSummary == nil ? [selected.id] : []
+    return anchor + pending.prefix(8 - anchor.count).map(\.id)
+  }
+
+  private func canPrepareSummary(historical: Bool) async -> Bool {
+    let available = historical ? await canAnalyzeArchive() : await !intelligence.memoryUnderPressure()
+    await setSummaryWorkerPaused(!available)
+    return available
   }
 
   private func canAnalyzeArchive() async -> Bool {
@@ -180,7 +227,13 @@ extension MailClient {
       replyBasePrompt: context?.replyBasePrompt, userInitiated: reason == .requested)
     try Task.checkCancellation()
     guard stillCurrent() else { return .unchanged }
-    if result.retryWhenAvailable == true || (result.source == .review && (reason == .archive || prior.result != nil)) {
+    // Keep an inconclusive first check of an alert candidate in the fresh work queue.
+    // An archive pass must never become the source of a notification.
+    var pendingFreshAlert = false
+    if reason == .arrival && result.source == .review && (alertMode() == .important || row.isAnnoyanceHeld) {
+      pendingFreshAlert = try await repository.arrivalAlertVerdict(row.id) == .awaitingAssessment
+    }
+    if result.retryWhenAvailable == true || (result.source == .review && (reason == .archive || prior.result != nil || pendingFreshAlert)) {
       let delay = result.retryAfterSeconds ?? (result.retryWhenAvailable == true ? 60 : 3600)
       let until = Date().addingTimeInterval(TimeInterval(delay))
       let providerDeferred = settings.mode == .codex && result.retryAfterSeconds != nil
@@ -198,6 +251,12 @@ extension MailClient {
     let ambiguous = result.source == .review || (!result.reviewReasons.isEmpty && band != .safe)
     let suspicious = [.suspicious, .spam, .scam].contains(result.risk)
     let important = result.actionNeeded || result.importance == .high
+    // Future foreground filing still needs the original first-arrival assessment.
+    // Only an ordinary, non-actionable, unlisted message could ever be auto-filed.
+    if isAlertWorker && !important && !current.isAnnoyanceListed {
+      try await repository.removeArrivalAlert(row.id)
+      return .unchanged
+    }
     let attention = stored.correction?.attention ?? (important || (ambiguous && row.location.folder.lowercased() == "inbox"))
     let review = stored.correction?.review ?? (ambiguous || suspicious)
     let tags = Self.tagsForAssessment(result, evidence: proof, row: current, correction: stored.correction)
@@ -206,16 +265,17 @@ extension MailClient {
       return try await repository.finishArchiveAnalysis(row, result: bytes, attention: attention,
         review: review, riskBand: band, smartTags: tags, revision: revision) ? .completed : .unchanged
     }
+    let firstCompletion = prior.result == nil || (row.analysisRevision == nil && prior.result?.retryWhenAvailable == true)
+    let fresh = reason == .arrival && !row.historical && !row.analysisRequested && stored.correction == nil
     let committed = try await repository.finishAnalysis(row, result: bytes, attention: attention,
       review: review, riskBand: band, smartTags: tags, revision: result.source == .review ? nil : revision,
-      archive: false)
+      archive: false, arrivalImportant: fresh ? (important && !ambiguous) : nil)
     guard committed else { return .unchanged }
     if result.source == .review {
       try await repository.deferArchive(row.id, until: Date().addingTimeInterval(TimeInterval(result.retryAfterSeconds ?? 3600)))
     }
-    let firstCompletion = prior.result == nil || (row.analysisRevision == nil && prior.result?.retryWhenAvailable == true)
-    guard reason == .arrival, !row.historical, firstCompletion, stored.correction == nil else { return .completed }
-    if important && !ambiguous { await notify(row) }
+    if fresh { await deliverPendingAlert(row.id) }
+    guard fresh, firstCompletion, !isAlertWorker else { return .completed }
     if let rule = automaticRule(for: current, assessment: stored), rule.destination != current.location.folder,
        let key = await contentKey(remote),
        try await repository.value(Bool.self, bucket: "filed-" + account, key: key) == nil {
@@ -224,6 +284,28 @@ extension MailClient {
       }
     }
     return .completed
+  }
+
+  func assessWorkerAlerts() async throws {
+    guard await intelligence.modelInstalled(), !Task.isCancelled,
+          ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue else { return }
+    for mailbox in accounts.values.sorted(by: { $0.id < $1.id }) {
+      guard let mode = alertMode() else { return }
+      if mailbox.settings.appleMailAccountID != nil && !mayCheckAppleMail() { continue }
+      guard let account = UUID(uuidString: mailbox.id) else { continue }
+      for row in try await repository.nextArrivalAlertAssessments(account: account, heldOnly: mode == .all, limit: 6) {
+        try await assessWorkerAlert(row)
+      }
+    }
+  }
+
+  func assessWorkerAlert(_ row: IndexedMessage) async throws {
+    try Task.checkCancellation()
+    guard let mode = alertMode(), mode == .important || row.isAnnoyanceHeld else { return }
+    if accounts[row.location.account.uuidString]?.settings.appleMailAccountID != nil && !mayCheckAppleMail() { return }
+    do { _ = try await analyzeMessage(row, reason: .arrival) }
+    catch is CancellationError { throw CancellationError() }
+    catch { try await repository.deferArchive(row.id, until: Date().addingTimeInterval(300)) }
   }
 
   /// Keep an initial review visible while Codex retries. Completed and unreadable legacy

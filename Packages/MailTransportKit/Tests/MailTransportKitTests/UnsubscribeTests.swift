@@ -35,6 +35,8 @@ import Testing
         #expect(domain([author, pass.replacingOccurrences(of: "header.from=company", with: "header.from=other")]) == nil)
         #expect(domain([author, "Authentication-Results: mx.example; dkim=pass header.d=company.example"]) == nil)
         #expect(domain([author, pass, fail]) == nil)
+        #expect(domain([author, pass, fail.replacingOccurrences(of: "dmarc=fail", with: "dmarc = fail")]) == nil)
+        #expect(domain([author, pass, fail.replacingOccurrences(of: "dmarc=fail", with: "dmarc/1=fail")]) == nil)
         #expect(domain([author, author, pass]) == nil)
         #expect(domain([author + ", impostor@other.example", pass]) == nil)
         #expect(domain(["From: impostor@company.example", pass]) == nil)

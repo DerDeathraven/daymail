@@ -97,8 +97,7 @@ extension MailClient {
     try await move(id, to: origin.folder, automatic: false)
     e.display.canUndo = false
     try await repository.put(e, bucket: "activity", key: eventID)
-    events[eventID] = e
-    refreshState()
+    recordActivity(e)
   }
 
   private func addresses(_ input: String) -> [String] {
@@ -331,7 +330,7 @@ extension MailClient {
               JournalChange(put: event, bucket: "activity", key: activity.id)
             ])
             entries[e.draft.id] = e
-            events[activity.id] = event
+            recordActivity(event)
             refreshState()
             scheduleSentRefresh(account: e.draft.accountID)
           } else if e.phase == .submitting || e.phase == .uncertain {

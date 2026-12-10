@@ -7,11 +7,16 @@ private actor LocalStub: LocalInference {
   private(set) var prompts: [String] = []
   private(set) var inputs: [String] = []
   private(set) var interactiveFlags: [Bool] = []
-  init(_ responses: [String]) { self.responses = responses }
+  private let beforeResponse: @Sendable () -> Void
+  init(_ responses: [String], beforeResponse: @escaping @Sendable () -> Void = {}) {
+    self.responses = responses
+    self.beforeResponse = beforeResponse
+  }
   func generate(instructions: String, input: String, interactive: Bool) async throws -> String {
     prompts.append(instructions)
     inputs.append(input)
     interactiveFlags.append(interactive)
+    beforeResponse()
     guard !responses.isEmpty else { throw IntelligenceError.unavailable }
     return responses.removeFirst()
   }
@@ -109,6 +114,130 @@ final class IntelligenceTests: XCTestCase {
     XCTAssertFalse(outgoing.contains("friday") || outgoing.contains("tokyo"), outgoing)
     let calls = await cloud.calls
     XCTAssertEqual(calls, 0)
+  }
+
+  func testInstalledModelPreparesMessageAndConversationSummaries() async throws {
+    guard let cache = ProcessInfo.processInfo.environment["MAIL_PROFILE_MODEL_CACHE"] else {
+      throw XCTSkip("Set MAIL_PROFILE_MODEL_CACHE to the installed model directory.")
+    }
+    let runtime = EmbeddedModel(directory: URL(fileURLWithPath: cache))
+    let installed = await runtime.installed()
+    try XCTSkipUnless(installed, "The selected directory must contain the verified local model.")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let engine = try IntelligenceEngine(directory: root, embedded: runtime, local: runtime, cloud: CloudStub())
+    let incoming = MessageEvidence(id: "received", sender: "Maya", subject: "Engineering interview",
+      body: """
+        Hi Jordan,
+
+        Thanks for taking the time to talk with our team. We'd like to invite you to the next
+        engineering interview. Would Thursday or Friday work for you? Once I hear back,
+        I'll send the calendar invite.
+
+        Best,
+        Maya
+        """, replyAuthor: .correspondent)
+    let sent = MessageEvidence(id: "sent", sender: "Owner", subject: "Re: Engineering interview",
+      body: "Friday morning is best for me.\n\nOn Monday Maya wrote:\n> An unrelated Saturday appointment.",
+      replyAuthor: .owner)
+    let summary = try await engine.prepareMailSummary([incoming], basePrompt: "Summarize in English.")
+    XCTAssertTrue(summary.lowercased().contains("interview"))
+    XCTAssertFalse(incoming.body.localizedCaseInsensitiveContains(summary), summary)
+    XCTAssertLessThanOrEqual(summary.split(whereSeparator: \.isWhitespace).count, 35, summary)
+    let recap = try await engine.prepareMailSummary([incoming, sent], basePrompt: "Summarize in English.")
+    XCTAssertTrue(recap.lowercased().contains("friday"), recap)
+    XCTAssertFalse(recap.lowercased().contains("saturday"), recap)
+
+    // The raw invitation and response are absent from this new email. Only the cached
+    // recap tells the model which morning the owner chose.
+    let followUp = MessageEvidence(id: "follow-up", sender: "Maya", subject: "Checking your availability",
+      body: "Which morning did you say worked best for your engineering interview?", replyAuthor: .correspondent)
+    let note = SavedReplyNote(.conversationSummary, sourceID: sent.id, text: recap)
+    let reply = await engine.suggestReply(messages: [followUp], settings: .init(mode: .localOnly),
+                                           apiKey: nil, savedNotes: [note])
+    XCTAssertEqual(reply.source, .local, reply.text)
+    XCTAssertTrue(reply.text.localizedCaseInsensitiveContains("Friday"), reply.text)
+    XCTAssertFalse(reply.text.localizedCaseInsensitiveContains("Saturday"), reply.text)
+    XCTAssertFalse(reply.citations.isEmpty)
+    XCTAssertTrue(Set(reply.citations).isSubset(of: [sent.id, followUp.id]))
+  }
+
+  func testBackgroundMailSummaryRejectsUnsupportedOutputAsRetryable() async throws {
+    let local = LocalStub([#"{"text":"An answer","references":[2],"uncertain":false}"#, "Invalid JSON"])
+    let (engine, cloud, _) = try harness(local: local)
+    let mail = MessageEvidence(id: "mail", sender: "maya@example.test", subject: "Interview",
+                               body: "Which date works?", replyAuthor: .correspondent)
+    for _ in 0..<2 {
+      do {
+        _ = try await engine.prepareMailSummary([mail], basePrompt: nil)
+        XCTFail("Unusable model output must not become a saved mail summary.")
+      } catch IntelligenceError.invalid {}
+    }
+    let flags = await local.interactiveFlags
+    let calls = await cloud.calls
+    XCTAssertEqual(flags, [false, false])
+    XCTAssertEqual(calls, 0)
+  }
+
+  func testAutomaticEmailRecapsUseAccountRoutingAndOnlyRedactInTheBackground() async throws {
+    let localResult = #"{"text":"Asks which interview date works.","references":[1],"uncertain":false}"#
+    let remoteResult = #"{"text":"Requests confirmation of the interview date.","references":[1],"uncertain":false}"#
+    let uncertain = localResult.replacingOccurrences(of: "false", with: "true")
+    let sanitized = #"{"excerpts":["Please confirm the interview date. token: MAILCANARY"],"question":""}"#
+    let mail = MessageEvidence(id: "LOCALCANARY", sender: "maya@example.test", subject: "Interview",
+      body: "Which date works for the interview? token: MAILCANARY", replyAuthor: .correspondent)
+    for mode in [AIMode.hybrid, .codex] {
+      let local = LocalStub([localResult, uncertain, sanitized, "malformed", sanitized])
+      let codex = CodexStub([.success(remoteResult)])
+      let (engine, api, _) = try harness(local: local, cloud: CloudStub(output: remoteResult), codex: codex)
+      let settings = AISettings(mode: mode)
+      let first = try await engine.prepareMailSummary([mail], basePrompt: nil, settings: settings, apiKey: "test")
+      XCTAssertEqual(first, "Asks which interview date works.")
+      let second = try await engine.prepareMailSummary([mail], basePrompt: nil, settings: settings, apiKey: "test",
+                                                       authorizeCloud: { settings })
+      XCTAssertEqual(second, "Requests confirmation of the interview date.")
+      do {
+        _ = try await engine.prepareMailSummary([mail], basePrompt: nil, settings: settings, apiKey: "test",
+                                                authorizeCloud: { nil })
+        XCTFail("Revoking remote access must leave an unusable recap available for retry.")
+      } catch IntelligenceError.permissionChanged {}
+      let flags = await local.interactiveFlags, prompts = await local.prompts
+      XCTAssertEqual(flags, Array(repeating: false, count: 5))
+      XCTAssertEqual(prompts[0], AITask.emailRecap.instructions)
+      let apiRequests = await api.requests, codexRequests = await codex.requests
+      XCTAssertEqual(apiRequests.count, mode == .hybrid ? 1 : 0)
+      XCTAssertEqual(codexRequests.count, mode == .codex ? 1 : 0)
+      let payload = String(decoding: try XCTUnwrap(apiRequests.first ?? codexRequests.first?.stdin), as: UTF8.self)
+      XCTAssertTrue(payload.contains("paraphrase this one email"))
+      XCTAssertTrue(payload.contains("interview"))
+      XCTAssertTrue(payload.contains("correspondent"))
+      XCTAssertFalse(payload.contains("CANARY"))
+      XCTAssertFalse(payload.contains("maya@example.test"))
+      let history = try await engine.cloudHistory()
+      XCTAssertEqual(history.count, 1)
+    }
+  }
+
+  func testContactNoteQuotesTheAuthorWhenLocalOutputIsGenericOrMalformed() async throws {
+    let local = LocalStub([
+      #"{"text":"note","evidenceQuote":"Berlin role"}"#,
+      #"{"text":"You cancelled the Berlin interview.","evidenceQuote":"Berlin role"}"#,
+      "malformed output",
+    ])
+    let (engine, _, _) = try harness(local: local)
+    var mail = MessageEvidence(id: "fixture", sender: "maya@example.test", subject: "Interview",
+      body: "Hi,\nCan you interview for the Berlin role?\nOn Monday Maya wrote:\n> Friday in Tokyo.", replyAuthor: .correspondent)
+    for _ in 0..<2 {
+      let result = try await engine.summarizeInteraction(mail, with: mail.sender)
+      XCTAssertEqual(result, "They wrote “Can you interview for the Berlin role?”")
+    }
+    mail.replyAuthor = .owner
+    let sent = try await engine.summarizeInteraction(mail, with: mail.sender)
+    XCTAssertEqual(sent, "You wrote “Can you interview for the Berlin role?”")
+    do {
+      _ = try await engine.summarizeInteraction(mail, with: mail.sender)
+      XCTFail("An unavailable model must leave the background job eligible for retry")
+    } catch IntelligenceError.unavailable {}
   }
   func testImpersonationIsDecidedLocallyEvenWithoutAModelOrInHybrid() async throws {
     let message = MessageEvidence(id: "fixture", sender: "Hermes Paketservice <notices@example.net>",
@@ -278,6 +407,94 @@ final class IntelligenceTests: XCTestCase {
     XCTAssertTrue(reply.citations.isEmpty)
     let calls = await cloud.calls
     XCTAssertEqual(calls, 0)
+  }
+
+  func testSavedInteractionIsRedactedAndCitesItsSourceOnBothRemoteReplyRoutes() async throws {
+    let remoteAnswer = #"{"text":"I can review the new proposal.","references":[2,1],"uncertain":false}"#
+    let redaction = #"{"excerpts":["project meeting private-note@example.org https://private.test/MARKER", "review the invoice"],"question":""}"#
+    let note = SavedReplyNote(.contactInteraction, sourceID: "PRIVATE-NOTE-ID",
+                              text: "project meeting private-note@example.org https://private.test/MARKER", sourceAuthor: .owner)
+    let target = MessageEvidence(id: "PRIVATE-TARGET-ID", sender: "Sender", subject: "Invoice",
+                                 body: "Please review the invoice.", replyAuthor: .correspondent)
+    let local = LocalStub(["invalid", redaction, redaction])
+    let api = CloudStub(output: remoteAnswer), codex = CodexStub([.success(remoteAnswer)])
+    let (engine, _, _) = try harness(local: local, cloud: api, codex: codex)
+    for mode in [AIMode.hybrid, .codex] {
+      let result = await engine.suggestReply(messages: [target], settings: .init(mode: mode), apiKey: "test",
+                                               savedNotes: [note])
+      XCTAssertEqual(result.citations, [target.id, note.sourceID], result.text)
+    }
+    let apiRequests = await api.requests, codexRequests = await codex.requests
+    let apiPayload = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(apiRequests.first)) as? [String: Any])
+    let codexInput = try XCTUnwrap(codexRequests.first).stdin
+    let inputs = [try XCTUnwrap(apiPayload["input"] as? String),
+                  try XCTUnwrap(String(decoding: codexInput, as: UTF8.self).components(separatedBy: "Supplied data (JSON):\n").last)]
+    for input in inputs {
+      XCTAssertFalse(input.localizedCaseInsensitiveContains("private"))
+      XCTAssertFalse(input.contains("MARKER"))
+      let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
+      let given = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+      XCTAssertEqual(given.count, 2)
+      XCTAssertEqual(given[0]["savedNoteKind"] as? String, "contactInteraction")
+      XCTAssertNil(given[0]["replyAuthor"])
+      XCTAssertEqual(given[0]["sourceAuthor"] as? String, "owner")
+      XCTAssertNil(given[0]["domains"])
+      XCTAssertEqual(given[0]["isReplyTarget"] as? Bool, false)
+      XCTAssertEqual(given[1]["isReplyTarget"] as? Bool, true)
+      XCTAssertEqual(given[1]["replyAuthor"] as? String, "correspondent")
+    }
+  }
+
+  func testRecruitingVocabularyIsLimitedToCodexReplyMailAndNoteExcerpts() throws {
+    let privateDetails = """
+      Elodie Navarro, elodie@private.invalid, https://private.invalid/quartzlantern, 82741.
+      Internal project silverbark. token: SECRETCANARY
+      """
+    let prior = "ich möchte mich für die stelle bewerben. welche kosten entstehen? " + privateDetails
+    let incoming = "we are hiring. please apply for the role. what is the cost of this opportunity? " + privateDetails
+    let owner = "please review hiring bewerben"
+    let draft = ReplyContext(draftBody: "review role", turns: [], instruction: "shorter kosten")
+    let source = MessageEvidence(id: "PRIVATE-ID", sender: "applicant@private.invalid",
+      subject: "Role", body: incoming, replyAuthor: .correspondent)
+    let target = PreparedEvidence.prepare(source, reference: 2, limit: 4000, isReplyTarget: true)
+    let note = PreparedEvidence(reference: 1, sender: "", subject: "", body: prior, signals: [],
+      incomplete: false, isReplyTarget: false, savedNoteKind: .contactInteraction, sourceAuthor: .owner)
+    // Even when the redactor repeats private source text, the vocabulary filter runs before transport.
+    let redaction = PrivacyFilter.Redacted(excerpts: [prior, incoming], question: "", replyContext: draft, ownerContext: owner)
+    for (task, mode) in [(AITask.reply, AIMode.codex), (.reply, .hybrid), (.triage, .codex), (.triage, .hybrid)] {
+      let sanitized = try PrivacyFilter.prepare(redacted: redaction, originals: [note, target], aliases: [],
+        task: task, mode: mode, ownerContext: owner, replyContext: task == .reply ? draft : nil)
+      let input: String
+      if mode == .codex {
+        let stdin = String(decoding: try sanitized.codexRequest().stdin, as: UTF8.self)
+        input = try XCTUnwrap(stdin.components(separatedBy: "Supplied data (JSON):\n").last)
+      } else {
+        let body = try sanitized.apiRequest(model: "test").body
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        input = try XCTUnwrap(request["input"] as? String)
+      }
+      let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
+      let messages = try XCTUnwrap(fields["messages"] as? [[String: Any]])
+      XCTAssertEqual(messages.map { $0["reference"] as? Int }, [1, 2])
+      let expectedTerms = [["stelle", "bewerben", "kosten"], ["hiring", "apply", "role", "cost", "opportunity"]]
+      for (entry, terms) in zip(messages, expectedTerms) {
+        let content = try XCTUnwrap(entry["content"] as? String)
+        let words = content.split(separator: " ").map(String.init)
+        for term in terms {
+          XCTAssertEqual(words.contains(term), task == .reply && mode == .codex, "\(term) in \(content)")
+        }
+      }
+      XCTAssertEqual(fields["ownerContext"] as? String, "please review")
+      if task == .reply {
+        let sentDraft = try JSONSerialization.data(withJSONObject: XCTUnwrap(fields["replyContext"]))
+        XCTAssertEqual(try JSONDecoder().decode(ReplyContext.self, from: sentDraft),
+                       ReplyContext(draftBody: "review", turns: [], instruction: "shorter"))
+      }
+      for privateTerm in ["Elodie", "Navarro", "@", "quartzlantern", "82741", "silverbark", "SECRETCANARY", "PRIVATE-ID"] {
+        XCTAssertFalse(input.localizedCaseInsensitiveContains(privateTerm), privateTerm)
+      }
+      if mode == .codex && task == .reply { XCTAssertFalse(input.localizedCaseInsensitiveContains("private.invalid")) }
+    }
   }
 
   func testReplyKeepsSelectedTargetAndIdentifiesAuthorInBoundedHistory() async throws {
@@ -471,7 +688,7 @@ final class IntelligenceTests: XCTestCase {
     let prompts = await local.prompts, localInputs = await local.inputs
     XCTAssertEqual(prompts.count, 2)
     XCTAssertTrue(prompts.allSatisfy { $0.hasPrefix(AITask.redactionInstructions) })
-    XCTAssertTrue(prompts.allSatisfy { $0.contains("Anonymized excerpt for message reference 1") })
+    XCTAssertTrue(prompts.allSatisfy { !$0.contains(PrivacyFilter.Redacted.excerptPlaceholder) })
     XCTAssertTrue(prompts.allSatisfy { !$0.contains("CANARY") })
     XCTAssertTrue(localInputs.allSatisfy { $0.contains("GUIDANCECANARY") })
     let requests = await codex.requests, history = try await engine.cloudHistory()
@@ -524,6 +741,139 @@ final class IntelligenceTests: XCTestCase {
     XCTAssertEqual(held.text, IntelligenceError.unsafe.localizedDescription)
     let requests = await cli.requests
     XCTAssertTrue(requests.isEmpty)
+  }
+
+  func testCodexReplyRecoversInvalidThreadRedactionUsingOnlyItsActualTarget() async throws {
+    let earlier = MessageEvidence(id: "history-id", sender: "owner@private.example", subject: "Previous shipment",
+      body: "Shipment is delayed. key: HISTORYCANARY", replyAuthor: .owner)
+    let note = SavedReplyNote(.contactInteraction, sourceID: "note-id", text: "Delivery update. key: NOTECANARY")
+    let target = MessageEvidence(id: "chosen-id", sender: "buyer@private.example", subject: "Invoice",
+      body: "Please review the invoice. key: TARGETCANARY", replyAuthor: .correspondent)
+    let draft = "Please review. token: DRAFTCANARY"
+    let owner = "friendly tone. token: OWNERCANARY"
+    let redactedContext = ReplyContext(draftBody: "please review",
+      turns: [.init(instruction: "shorter", body: "review the invoice")], instruction: "thursday")
+    func redaction(_ excerpts: [String]) throws -> String {
+      let validatedShape = PrivacyFilter.Redacted(excerpts: excerpts, question: "", replyContext: redactedContext,
+                                                 ownerContext: "friendly tone")
+      return String(decoding: try JSONEncoder().encode(validatedShape), as: UTF8.self)
+    }
+    let failures = try ["not json", #"{"question":""}"#, redaction(["wrong count"]),
+                        redaction(["token: FILTEREDCANARY", "delivery update", "invoice"])]
+    let replacement = try redaction(["Please review the invoice."])
+    let answer = #"{"text":"Could you confirm the due date?","references":[3],"uncertain":true}"#
+    for first in failures {
+      let local = LocalStub([first, replacement]), cli = CodexStub([.success(answer)])
+      let (engine, api, _) = try harness(local: local, codex: cli)
+      let reply = await engine.suggestReply(messages: [earlier, target], settings: .init(mode: .codex), apiKey: nil,
+        basePrompt: owner, draftBody: draft, turns: [.init(instruction: "shorter", body: "Review the invoice.")],
+        instruction: "Thursday", savedNotes: [note])
+      XCTAssertEqual(reply.source, .codex, reply.text)
+      XCTAssertEqual(reply.text, "Could you confirm the due date?")
+      XCTAssertEqual(reply.citations, [target.id])
+      let notices = try XCTUnwrap(reply.replyNotices)
+      XCTAssertTrue(notices.contains("The available evidence is inconclusive."))
+      XCTAssertTrue(notices.contains { $0.localizedCaseInsensitiveContains("only the selected email") }, "\(notices)")
+
+      let attempts = await local.inputs
+      XCTAssertEqual(attempts.count, 2)
+      func fields(_ json: String) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+      }
+      let initial = try fields(XCTUnwrap(attempts.first)), retry = try fields(XCTUnwrap(attempts.last))
+      let originals = try XCTUnwrap(initial["messages"] as? [[String: Any]])
+      XCTAssertEqual(originals.map { $0["reference"] as? Int }, [1, 2, 3])
+      XCTAssertEqual(originals.first { $0["reference"] as? Int == 2 }?["savedNoteKind"] as? String, "contactInteraction")
+      let retryTargets = try XCTUnwrap(retry["messages"] as? [[String: Any]])
+      XCTAssertEqual(retryTargets.map { $0["reference"] as? Int }, [3])
+      XCTAssertEqual(retryTargets.first?["subject"] as? String, "Invoice")
+      XCTAssertEqual(retryTargets.first?["isReplyTarget"] as? Bool, true)
+      XCTAssertEqual(retry["ownerContext"] as? String, initial["ownerContext"] as? String)
+      XCTAssertEqual(retry["replyContext"] as? NSDictionary, initial["replyContext"] as? NSDictionary)
+      XCTAssertTrue(try XCTUnwrap(retry["ownerContext"] as? String).contains("friendly tone"))
+      let ownerInputs = try JSONSerialization.data(withJSONObject: XCTUnwrap(retry["replyContext"]))
+      let requested = try JSONDecoder().decode(ReplyContext.self, from: ownerInputs)
+      XCTAssertTrue(requested.draftBody.contains("Please review"))
+      XCTAssertEqual(requested.instruction.lowercased(), "thursday")
+      XCTAssertEqual(requested.turns, [.init(instruction: "shorter", body: "Review the invoice.")])
+
+      let remote = await cli.requests, receipts = try await engine.cloudHistory(), apiCalls = await api.calls
+      XCTAssertEqual(remote.count, 1)
+      let stdin = String(decoding: try XCTUnwrap(remote.first).stdin, as: UTF8.self)
+      XCTAssertEqual(receipts.map(\.payload), [stdin])
+      XCTAssertEqual(apiCalls, 0)
+      let input = try fields(XCTUnwrap(stdin.components(separatedBy: "Supplied data (JSON):\n").last))
+      let messages = try XCTUnwrap(input["messages"] as? [[String: Any]])
+      XCTAssertEqual(messages.map { $0["reference"] as? Int }, [3])
+      XCTAssertEqual(messages.first?["isReplyTarget"] as? Bool, true)
+      XCTAssertEqual(messages.first?["replyAuthor"] as? String, "correspondent")
+      XCTAssertEqual(messages.first?["content"] as? String, "please review the invoice")
+      XCTAssertEqual(input["ownerContext"] as? String, "friendly tone")
+      let replyContext = try JSONSerialization.data(withJSONObject: XCTUnwrap(input["replyContext"]))
+      XCTAssertEqual(try JSONDecoder().decode(ReplyContext.self, from: replyContext), redactedContext)
+      for secret in ["CANARY", "@private", "history-id", "note-id", "chosen-id"] {
+        XCTAssertFalse(stdin.localizedCaseInsensitiveContains(secret))
+      }
+    }
+  }
+
+  func testCodexReplyRecoveryFailsClosedOnInvalidTargetOrMissingOwnerFields() async throws {
+    let validContext = ReplyContext(draftBody: "please review", turns: [], instruction: "shorter")
+    let invalidResponses: [PrivacyFilter.Redacted] = [
+      .init(excerpts: ["token: FILTERED"], question: "", replyContext: validContext, ownerContext: "friendly"),
+      .init(excerpts: ["invoice"], question: "", ownerContext: "friendly"),
+      .init(excerpts: ["invoice"], question: "", replyContext: validContext),
+      .init(excerpts: ["Anonymized excerpt for message reference 2"], question: "",
+            replyContext: validContext, ownerContext: "friendly")
+    ]
+    let invalid = try ["{"] + invalidResponses.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+    let earlier = MessageEvidence(id: "history", sender: "Owner", subject: "History", body: "Delivery update.")
+    for retry in invalid {
+      let local = LocalStub(["invalid", retry, redacted]), cli = CodexStub()
+      let (engine, api, _) = try harness(local: local, codex: cli)
+      let held = await engine.suggestReply(messages: [earlier, sample], settings: .init(mode: .codex), apiKey: nil,
+        basePrompt: "friendly", draftBody: "Please review.", instruction: "shorter")
+      XCTAssertEqual(held.source, .review)
+      XCTAssertTrue(held.citations.isEmpty)
+      let attempts = await local.inputs, remote = await cli.requests, receipts = try await engine.cloudHistory()
+      let apiCalls = await api.calls
+      XCTAssertEqual(attempts.count, 2)
+      XCTAssertTrue(remote.isEmpty)
+      XCTAssertTrue(receipts.isEmpty)
+      XCTAssertEqual(apiCalls, 0)
+    }
+  }
+
+  func testCodexReplyRecoveryRejectsCitationsOfOmittedEvidence() async throws {
+    let earlier = MessageEvidence(id: "earlier", sender: "Owner", subject: "Delivery", body: "Delivery update.")
+    let note = SavedReplyNote(.messageSummary, sourceID: "note", text: "Earlier message.")
+    for reference in [1, 2] {
+      let output = #"{"text":"I can review this.","references":[3,\#(reference)],"uncertain":false}"#
+      let local = LocalStub(["invalid", redacted]), cli = CodexStub([.success(output)])
+      let (engine, _, _) = try harness(local: local, codex: cli)
+      let held = await engine.suggestReply(messages: [earlier, sample], settings: .init(mode: .codex),
+        apiKey: nil, savedNotes: [note])
+      XCTAssertEqual(held.source, .review)
+      XCTAssertTrue(held.citations.isEmpty)
+      let requests = await cli.requests
+      XCTAssertEqual(requests.count, 1)
+    }
+  }
+
+  func testCodexReplyCancellationStopsBeforeRetryingMalformedLocalOutput() async throws {
+    let earlier = MessageEvidence(id: "earlier", sender: "Owner", subject: "Earlier", body: "Delivery update.")
+    let local = LocalStub(["invalid", redacted]) { withUnsafeCurrentTask { $0?.cancel() } }
+    let cli = CodexStub()
+    let (engine, _, _) = try harness(local: local, codex: cli)
+    let messages = [earlier, sample]
+    let held = await Task {
+      await engine.suggestReply(messages: messages, settings: .init(mode: .codex), apiKey: nil)
+    }.value
+    XCTAssertEqual(held.source, .review)
+    let attempts = await local.inputs, remote = await cli.requests, history = try await engine.cloudHistory()
+    XCTAssertEqual(attempts.count, 1)
+    XCTAssertTrue(remote.isEmpty)
+    XCTAssertTrue(history.isEmpty)
   }
 
   func testPreCodexReceiptAndSpendingSurviveUpgrade() async throws {

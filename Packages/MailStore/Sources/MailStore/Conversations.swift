@@ -356,54 +356,98 @@ extension MessageStore {
   public func conversationPage(filter: MailFilter, search: String = "", limit: Int = 100, offset: Int = 0,
                                risk: RiskBand? = nil, sort: MailListOrder = .newest,
                                serverMatches: [MailFolderMatch] = []) throws -> [IndexedMessage] {
-    guard limit > 0, let query = try listCriteria(filter: filter, risk: risk) else { return [] }
-    var text = Self.searchCriteria(search)
-    if !serverMatches.isEmpty {
-      let json = String(decoding: try JSONEncoder().encode(serverMatches), as: UTF8.self)
-      text.clause = """
-        ((\(text.clause)) OR rowid IN (SELECT m.rowid FROM json_each(?) box
-          CROSS JOIN json_each(box.value,'$.matching.uids') hit JOIN messages m
-          ON m.account=json_extract(box.value,'$.account') AND m.folder=json_extract(box.value,'$.folder')
-          AND m.validity=json_extract(box.value,'$.matching.validity') AND m.uid=hit.value))
+    try db.transaction(readOnly: true) {
+      guard limit > 0, let query = try listCriteria(filter: filter, risk: risk) else { return [] }
+      var text = Self.searchCriteria(search)
+      if !serverMatches.isEmpty {
+        let json = String(decoding: try JSONEncoder().encode(serverMatches), as: UTF8.self)
+        // Drive the unique mailbox-location lookup from each provider UID. Reordering
+        // this join can walk the entire UID array again for every message in a folder.
+        text.clause = """
+          ((\(text.clause)) OR rowid IN (
+            WITH boxes AS MATERIALIZED (
+              SELECT json_extract(value,'$.account') AS account,json_extract(value,'$.folder') AS folder,
+                json_extract(value,'$.matching.validity') AS validity,json_extract(value,'$.matching.uids') AS uids
+              FROM json_each(?)
+            ) SELECT m.rowid FROM boxes CROSS JOIN json_each(boxes.uids) hit CROSS JOIN messages m
+              ON m.account=boxes.account AND m.folder=boxes.folder AND m.validity=boxes.validity AND m.uid=hit.value))
+          """
+        text.bind.append(.text(json))
+      }
+      let disposition = query.hasRules ? Self.annoyanceDispositionSQL : "0"
+      func eligible(using source: String) -> String {
         """
-      text.bind.append(.text(json))
-    }
-    let disposition = query.hasRules ? Self.annoyanceDispositionSQL : "0"
-    let order: String
-    switch sort {
-    case .newest: order = "stamp DESC,id"
-    case .oldest: order = "stamp ASC,id"
-    case .importantFirst: order = "group_priority DESC,stamp DESC,id"
-    }
-    // Filter/search first. The latest matching physical message represents that group and
-    // supplies its sort timestamp. Any matching priority mail can promote its conversation.
-    let hits = try db.query("""
-      WITH eligible AS (
         SELECT id,stamp,account,thread,attention,review,risk_band,risk_policy_version,complete,
           analysis IS NOT NULL AS assessed,pending,\(disposition) AS annoyance_disposition
-        FROM messages WHERE (\(query.clause)) AND (\(text.clause))
-      ), ranked AS (
-        SELECT id,stamp,ROW_NUMBER() OVER conversation AS position,
-          MAX(\(Self.prioritySQL(assessed: "assessed"))) OVER conversation AS group_priority FROM eligible
-        WINDOW conversation AS (PARTITION BY account,thread ORDER BY stamp DESC,id
-          ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
-      )
-      SELECT id,group_priority FROM ranked WHERE position=1 ORDER BY \(order) LIMIT ? OFFSET ?
-      """, query.bind + text.bind + [.number(Int64(limit)), .number(Int64(max(0, offset)))]) {
-        (string($0, 0), sqlite3_column_int($0, 1) != 0)
+        FROM \(source) WHERE (\(query.clause)) AND (\(text.clause))
+        """
       }
-    return try hits.compactMap { id, priority in
-      guard var row = try message(id) else { return nil }
-      row.conversationPriority = priority
-      if !row.isConversationDraft {
-        let visibility = query.hasRules
-          ? " AND (\(Self.annoyanceDispositionSQL))" + (row.isAnnoyanceHeld ? "=1" : "!=1") : ""
-        row.conversationCount = try db.query("""
-          SELECT COUNT(DISTINCT coalesce('wire:'||wire_id,'local:'||id)) FROM messages
-          WHERE account=? AND thread=? AND conversation_draft=0\(visibility)
-          """, [.text(row.location.account.uuidString), .text(row.thread)]) { Int(sqlite3_column_int64($0, 0)) }[0]
+      let priority = Self.prioritySQL(assessed: "assessed")
+      var bind = query.bind + text.bind
+      let page: String, pageOrder: String, groupPriority: String
+      if sort == .newest {
+        // The first eligible physical copy in chronological order is the group's representative.
+        // Stop reading candidates after the requested number of distinct groups, even with ties.
+        struct Group: Hashable { let account: Data, thread: Data }
+        var seen = Set<Group>()
+        var ids: [String] = []
+        try db.scan("WITH eligible AS (\(eligible(using: "messages"))) SELECT id,account,thread FROM eligible ORDER BY stamp DESC,id", bind) { row in
+          // Keep SQLite BINARY equality for wire IDs, including canonically distinct Unicode spellings.
+          if seen.insert(Group(account: bytes(row, 1), thread: bytes(row, 2))).inserted, seen.count > offset {
+            ids.append(string(row, 0))
+          }
+          return ids.count < limit
+        }
+        guard !ids.isEmpty else { return [] }
+        page = "SELECT value AS page_id, key AS page_position FROM json_each(?)"
+        pageOrder = "page_position"
+        groupPriority = """
+          (SELECT MAX(\(priority)) FROM eligible
+           WHERE eligible.account=messages.account AND eligible.thread=messages.thread)
+          """
+        bind.append(.text(String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)))
+      } else {
+        // Oldest sorts the newest matching representative. Important First promotes the
+        // whole group when any matching member is important, so both need all matches.
+        pageOrder = sort == .oldest ? "page_stamp ASC,page_id" : "page_priority DESC,page_stamp DESC,page_id"
+        page = """
+          SELECT page_id,page_stamp,page_priority FROM (
+            SELECT id AS page_id,stamp AS page_stamp,ROW_NUMBER() OVER conversation AS position,
+              MAX(\(priority)) OVER conversation AS page_priority FROM eligible
+            WINDOW conversation AS (PARTITION BY account,thread ORDER BY stamp DESC,id
+              ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+          ) WHERE position=1 ORDER BY \(pageOrder) LIMIT ? OFFSET ?
+          """
+        groupPriority = "page_priority"
+        bind += [.number(Int64(limit)), .number(Int64(max(0, offset)))]
       }
-      return row
+      let visibility: String
+      if !query.hasRules { visibility = "" }
+      else if case .annoyance = filter { visibility = " AND member.disposition=1" }
+      else { visibility = " AND member.disposition!=1" }
+      // Count visible logical copies across folders, independently of the page's search and risk filters.
+      // Drive the expensive row projection and counts from the small page of representative IDs.
+      // When looking up a page's priority, seek its thread even if another index also matches
+      // the filter. Without statistics SQLite can otherwise rescan the folder for each row.
+      let source = sort == .newest ? "messages INDEXED BY byThread" : "messages"
+      return try db.query("""
+        WITH eligible AS NOT MATERIALIZED (\(eligible(using: source))), page AS MATERIALIZED (\(page)),
+          members AS NOT MATERIALIZED (
+            SELECT id,account,thread,wire_id,conversation_draft,\(disposition) AS disposition FROM messages
+          )
+        SELECT \(Self.messageColumns),\(groupPriority),
+          CASE WHEN conversation_draft=1 THEN 1 ELSE (
+            SELECT COUNT(DISTINCT coalesce('wire:'||member.wire_id,'local:'||member.id)) FROM members AS member
+            WHERE member.account=messages.account AND member.thread=messages.thread AND member.conversation_draft=0\(visibility)
+          ) END
+        FROM page CROSS JOIN messages ON messages.id=page.page_id ORDER BY \(pageOrder)
+        """, bind) { statement in
+          var row = try Self.decodeMessage(statement)
+          let countColumn = sqlite3_column_count(statement) - 1
+          row.conversationPriority = sqlite3_column_int(statement, countColumn - 1) != 0
+          row.conversationCount = Int(sqlite3_column_int64(statement, countColumn))
+          return row
+        }
     }
   }
 }

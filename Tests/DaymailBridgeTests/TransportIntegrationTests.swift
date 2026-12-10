@@ -98,6 +98,8 @@ func completeMailboxWorkflowSurvivesRestart() async throws {
     active = nil
 
     let restarted = newClient()
+    var arrivalAlerts: [MailAlertEvent] = []
+    restarted.configureAlerts(mode: { .all }) { arrivalAlerts.append($0) }
     try await restarted.perform(.start)
     #expect(restarted.state.drafts.contains(where: { $0.id == form.id }))
     #expect(restarted.state.accounts.count == 2)
@@ -112,6 +114,7 @@ func completeMailboxWorkflowSurvivesRestart() async throws {
     #expect(try await restarted.transport(owner.id).search(folder: sent, text: subject).uids.count == 1)
     try await restarted.perform(.list(.inbox, query: "", more: false))
     let delivered = try #require(restarted.state.messages.first(where: { $0.subject == subject && $0.accountID == alternate.id }))
+    #expect(arrivalAlerts.filter { $0.subject == subject }.map(\.id) == [delivered.id])
     #expect(!delivered.isRead)
     try await restarted.perform(.open(delivered.id))
     let selected = try #require(restarted.state.selected)

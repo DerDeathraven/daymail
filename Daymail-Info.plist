@@ -10,5 +10,6 @@
 <key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>NSAppleEventsUsageDescription</key><string>Daymail uses Apple Mail to list your accounts and, for accounts you select, read and organize messages and submit mail you choose to send.</string>
+<key>NSContactsUsageDescription</key><string>Daymail looks up a correspondent’s email address to show their saved name, job title, and organization in the sidebar.</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Email</string><key>CFBundleURLSchemes</key><array><string>mailto</string></array></dict></array>
 </dict></plist>

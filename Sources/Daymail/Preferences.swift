@@ -1,6 +1,5 @@
 import SwiftUI
 import ServiceManagement
-import UserNotifications
 import DaymailBridge
 
 struct Preferences: View {
@@ -12,8 +11,6 @@ struct Preferences: View {
     @State private var apiKey = ""
     @State private var cloudModel = ""
     @State private var message = ""
-    @AppStorage("Daymail.alerts.enabled") private var alertsEnabled = false
-    @State private var installing = false
     @State private var removeModel = false
     @State private var confirmClear = false
     @State private var removeKey = false
@@ -36,10 +33,8 @@ struct Preferences: View {
                     Button("Add IMAP Account…", systemImage: "plus") { editing = AccountSettings() }
                 }
                 Section("Background mail") {
-                    Toggle("Notify for important, actionable messages", isOn: Binding(get: { alertsEnabled }, set: updateNotifications))
+                    MailNotificationControls()
                     Toggle("Launch Daymail at login", isOn: Binding(get: { launchAtLogin }, set: updateLaunch))
-                    Text("Closing the window keeps mail processing active. Quitting Daymail stops processing.")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
                 feedback
             }.formStyle(.grouped).tabItem { Label("General", systemImage: "gearshape") }
@@ -50,10 +45,9 @@ struct Preferences: View {
                     if client.state.modelInstalled {
                         Button("Remove Download…", role: .destructive) { removeModel = true }
                     } else {
-                        Button(installing ? "Installing…" : "Download Local Model") {
-                            installing = true
-                            Task { await run(.installModel); installing = false }
-                        }.disabled(installing)
+                        Button(client.state.isInstallingModel ? "Installing…" : "Download Local Model") {
+                            Task { await run(.installModel) }
+                        }.disabled(client.state.isInstallingModel)
                     }
                 }
                 Section("OpenAI API") {
@@ -126,16 +120,6 @@ struct Preferences: View {
         if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
     }
 
-    private func updateNotifications(_ enabled: Bool) {
-        guard enabled else { alertsEnabled = false; return }
-        Task {
-            do {
-                alertsEnabled = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-                if !alertsEnabled { message = "Allow notifications for Daymail in System Settings to receive mail alerts." }
-            } catch { message = error.localizedDescription }
-        }
-    }
-
     private func updateLaunch(_ enabled: Bool) {
         Task {
             do {
@@ -181,6 +165,9 @@ struct AppleMailAccountPicker: View {
     @State private var connectionError: String?
     @State private var connecting: String?
     @State private var addresses: [String: String] = [:]
+    private let onClose: (() -> Void)?
+
+    init(onClose: (() -> Void)? = nil) { self.onClose = onClose }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -234,7 +221,8 @@ struct AppleMailAccountPicker: View {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await discover() } }
                     .disabled(loading || connecting != nil)
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(connecting != nil)
+                Button("Done") { if let onClose { onClose() } else { dismiss() } }
+                    .keyboardShortcut(.cancelAction).disabled(connecting != nil)
             }
         }
         .padding(20).frame(width: 520, height: 380)
@@ -269,7 +257,16 @@ struct AccountEditor: View {
     @State private var errorText = ""
     @State private var saving = false
     @State private var remove = false
-    init(settings: AccountSettings) { _settings = State(initialValue: settings) }
+    private let onClose: (() -> Void)?
+
+    init(settings: AccountSettings, onClose: (() -> Void)? = nil) {
+        _settings = State(initialValue: settings)
+        self.onClose = onClose
+    }
+
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
 
     var body: some View {
         let existing = client.state.accounts.contains { $0.id == settings.id }
@@ -332,7 +329,7 @@ struct AccountEditor: View {
             HStack {
                 if existing { Button("Remove Account…", role: .destructive) { remove = true } }
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
                 Button(saving ? "Saving…" : "Save Account") { save() }.keyboardShortcut(.defaultAction)
                     .disabled(saving || promptsTooLong || settings.address.isEmpty ||
                               (!linked && (settings.imapHost.isEmpty || settings.smtpHost.isEmpty
@@ -343,7 +340,7 @@ struct AccountEditor: View {
         .confirmationDialog("Remove this account from Daymail?", isPresented: $remove) {
             Button("Remove Account", role: .destructive) {
                 Task {
-                    do { try await client.perform(.removeAccount(settings.id)); dismiss() }
+                    do { try await client.perform(.removeAccount(settings.id)); close() }
                     catch { errorText = error.localizedDescription }
                 }
             }
@@ -372,7 +369,7 @@ struct AccountEditor: View {
             settings.username = settings.address
         }
         Task {
-            do { try await client.perform(.saveAccount(settings, password: password)); dismiss() }
+            do { try await client.perform(.saveAccount(settings, password: password)); close() }
             catch { errorText = error.localizedDescription; saving = false }
         }
     }

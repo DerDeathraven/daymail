@@ -7,7 +7,6 @@ struct Workspace: View {
     @State private var selection: String?
     @FocusState private var searchFocused: Bool
     @State private var openedAccounts: Set<String> = []
-    @State private var showingSync = false
 
     var body: some View {
         NavigationSplitView {
@@ -69,30 +68,7 @@ struct Workspace: View {
                     }.padding(.horizontal, 12).padding(.vertical, 8)
                     Divider()
                 }
-                HStack(spacing: 8) {
-                    Button { showingSync.toggle() } label: {
-                        HStack(spacing: 7) {
-                            if desk.syncing || client.state.busy {
-                                ProgressView().controlSize(.mini)
-                            } else if client.state.accountSync.values.contains(where: { $0.issue != nil }) {
-                                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-                            } else {
-                                Image(systemName: "tray.and.arrow.down")
-                            }
-                            Text(client.state.syncProgress ?? (client.state.status.isEmpty ? "Mail Sync" : client.state.status))
-                                .lineLimit(2).multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.up").font(.caption2)
-                        }.font(.caption).foregroundStyle(.secondary).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(client.state.accounts.isEmpty)
-                    .help("Show sync status for each account")
-                    .accessibilityLabel("Mail sync status")
-                    .accessibilityValue(client.state.syncProgress ?? client.state.status)
-                    .popover(isPresented: $showingSync) { MailSyncDetails(client: client) }
-                    SettingsLink { Image(systemName: "gearshape") }.buttonStyle(.borderless).help("Settings")
-                }.padding(12)
+                MailSyncFooter(client: client, manualCheckVisible: desk.manualCheckVisible)
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 198, max: 260)
         } detail: {
@@ -112,6 +88,8 @@ struct Workspace: View {
                                     .buttonStyle(.borderedProminent).accessibilityIdentifier("onboarding.appleMail")
                                 Button("Add IMAP Account…") { desk.sheet = .account(AccountSettings()) }
                                     .accessibilityIdentifier("onboarding.addAccount")
+                                Button("Open Setup Guide…") { desk.sheet = .welcome }
+                                    .accessibilityIdentifier("onboarding.welcome")
                             }
                         } else if scope == .drafts || scope == .outbox {
                             DraftList(isOutbox: scope == .outbox)
@@ -154,6 +132,8 @@ struct Workspace: View {
                             if let message = client.state.selected, message.id == id { Reader(message: message) }
                             else { ContentUnavailableView("Opening source message", systemImage: "envelope.open") }
                         }.task(id: id) { await desk.run(.open(id)) }
+                    case .notificationMessage(let id):
+                        NotificationDestination(id: id).id(id)
                     case .rules: RulesView()
                     case .activity: ActivityView()
                     }
@@ -179,6 +159,10 @@ struct Workspace: View {
             if desk.starting {
                 await desk.run(.start)
                 desk.starting = false
+                if client.state.shouldShowWelcome, desk.failure == nil, desk.sheet == nil,
+                   !desk.location.isNotificationMessage {
+                    desk.sheet = .welcome
+                }
                 await desk.refreshList()
             }
         }
@@ -196,7 +180,7 @@ struct Workspace: View {
             await desk.run(.open(row.id))
         }
         .onChange(of: selection) { _, _ in
-            if let row = selectedMailboxRow { Task { await desk.run(.open(row.id)) } }
+            if case .mail = desk.location, let row = selectedMailboxRow { Task { await desk.run(.open(row.id)) } }
         }
         .onChange(of: desk.location) { old, new in
             if !old.isGlobalMailView || !new.isGlobalMailView {
@@ -215,6 +199,7 @@ struct Workspace: View {
         }
         .sheet(item: $desk.sheet) { item in
             switch item {
+            case .welcome: WelcomeGuide()
             case .compose(let draft): Composer(draft: draft)
             case .account(let account): AccountEditor(settings: account)
             case .appleMailAccounts: AppleMailAccountPicker()
@@ -308,8 +293,107 @@ struct Workspace: View {
     }
 }
 
+private struct NotificationDestination: View {
+    @EnvironmentObject private var client: MailClient
+    @EnvironmentObject private var desk: Desk
+    let id: String
+    @State private var error: String?
+    @State private var loaded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button("Back to " + desk.notificationReturnLocation.title, systemImage: "chevron.left") {
+                desk.location = desk.notificationReturnLocation
+            }.buttonStyle(.link).padding()
+            Divider()
+            if id == NotificationSample.id {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(NotificationSample.message.subject).font(.title2.weight(.semibold))
+                        .accessibilityIdentifier("notification.fullSubject")
+                    Text(NotificationSample.message.sender).font(.headline)
+                    Label(NotificationSample.message.riskLabel, systemImage: TriageBand.safe.symbol)
+                    Divider()
+                    Text(NotificationSample.message.body)
+                }.padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if loaded, let message = client.state.selected, message.id == id {
+                Reader(message: message)
+            } else if loaded || error != nil {
+                ContentUnavailableView("Message unavailable", systemImage: "envelope",
+                                       description: Text(error ?? "This message is no longer available."))
+            } else {
+                ProgressView("Opening message…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }.task(id: id) {
+            guard id != NotificationSample.id else { return }
+            do {
+                try await client.openNotificationMessage(id)
+                try Task.checkCancellation()
+                loaded = true
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
 private extension MessageItem {
     var listSelectionID: String { conversationID.isEmpty ? id : conversationID }
+}
+
+enum MailSyncIndicator: Equatable {
+    case idle, checking, issue
+
+    init(state: ClientState, manualCheckVisible: Bool) {
+        if state.syncFailure != nil || state.accountSync.values.contains(where: { $0.issue != nil }) {
+            self = .issue
+        } else {
+            self = manualCheckVisible ? .checking : .idle
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .idle: "Mail Sync"
+        case .checking: "Checking mail…"
+        case .issue: "Sync issue"
+        }
+    }
+}
+
+struct MailSyncFooter: View {
+    let client: MailClient
+    private let indicator: MailSyncIndicator
+    private let canShowDetails: Bool
+    @State private var showingDetails = false
+
+    init(client: MailClient, manualCheckVisible: Bool) {
+        self.client = client
+        let state = client.state
+        indicator = MailSyncIndicator(state: state, manualCheckVisible: manualCheckVisible)
+        canShowDetails = !state.accounts.isEmpty || state.syncFailure != nil || !state.status.isEmpty
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { showingDetails.toggle() } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: indicator == .issue ? "exclamationmark.triangle" : "tray.and.arrow.down")
+                        .foregroundStyle(indicator == .issue ? Color.orange : .secondary)
+                    Text(indicator.title).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up").font(.caption2)
+                }.font(.caption).foregroundStyle(.secondary).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canShowDetails)
+            .help("Show sync status for each account")
+            .accessibilityLabel("Mail sync status")
+            .accessibilityValue(indicator.title)
+            .popover(isPresented: $showingDetails) { MailSyncDetails(client: client) }
+            SettingsLink { Image(systemName: "gearshape") }.buttonStyle(.borderless).help("Settings")
+        }.padding(12)
+    }
 }
 
 struct MailSyncDetails: View {
@@ -323,6 +407,15 @@ struct MailSyncDetails: View {
                     ProgressView().controlSize(.small)
                     Text(progress)
                 }.font(.callout)
+            }
+            if let failure = client.state.syncFailure {
+                Label(failure, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+            }
+            let status = client.state.status
+            if !status.isEmpty, status != client.state.syncFailure,
+               !client.state.accountSync.values.contains(where: { $0.issue == status }) {
+                Text(status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             ViewThatFits(in: .vertical) {
                 accounts
@@ -496,7 +589,6 @@ struct MessageListSection: Identifiable {
 struct MessageList: View {
     @EnvironmentObject private var client: MailClient
     @EnvironmentObject private var desk: Desk
-    @Environment(\.colorSchemeContrast) private var contrast
     @Binding var selection: String?
     let scope: MailScope
 
@@ -523,23 +615,60 @@ struct MessageList: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List(selection: $selection) {
-                ForEach(MessageListSection.groups(client.state.messages, sort: desk.sortOrder)) { group in
-                    Section(group.title) {
-                        ForEach(group.messages, id: \.listSelectionID) { message in
-                            row(message)
-                        }
-                    }
-                }
-                if client.state.hasMore {
-                    loadMoreButton
-                }
-            }.listStyle(.inset)
+            MailboxConversationList(messages: client.state.messages, sort: desk.sortOrder, hasMore: client.state.hasMore,
+                                    today: Calendar.autoupdatingCurrent.startOfDay(for: .now), desk: desk, selection: $selection)
         }
     }
 
     private var loadMoreButton: some View {
         Button("Load More Conversations") { Task { await desk.refreshList(more: true) } }
+    }
+
+    private var emptyState: (String, String, String) {
+        if !desk.search.isEmpty { return ("No matches", "magnifyingglass", "Try another search in this mailbox.") }
+        if let risk = desk.activeRisk, !desk.location.isGlobalMailView {
+            return ("No matching messages", risk.symbol, "No messages in this mailbox match the selected risk.")
+        }
+        switch scope {
+        case .annoyance:
+            if client.state.annoyanceRules.isEmpty {
+                return ("No senders listed", "bell.slash", "Hold mail from a sender or company. Important messages still reach your inbox.")
+            }
+            return ("No held mail", "bell.slash", "Mail from listed senders appears here. Important messages go to your inbox.")
+        case .attention: return ("Nothing marked for attention", "sun.max", "Messages appear here when triage flags them for you.")
+        case .review: return ("Review is clear", "checkmark.circle", "Uncertain results appear here for a second look.")
+        case .safeMail: return ("No mail assessed as safe", TriageBand.safe.symbol, "Messages appear here when triage completes without warning signs.")
+        case .suspiciousMail: return ("No suspicious mail", TriageBand.suspicious.symbol, "Messages with suspicious signals or suspected spam appear here.")
+        case .scamMail: return ("No obvious scams", TriageBand.scam.symbol, "Messages with strong evidence of fraud appear here.")
+        case .smartTag(let tag): return ("No mail tagged " + tag.title, tag.symbol, "Daymail looks for this tag in ordinary mail across your accounts.")
+        default: return ("No messages", "tray", "Get mail to check this mailbox.")
+        }
+    }
+}
+
+/// Mailbox rows depend on the displayed page. Background progress and reader changes need no regrouping.
+private struct MailboxConversationList: View {
+    let messages: [MessageItem]
+    let sort: MailListSort
+    let hasMore: Bool
+    let today: Date
+    let desk: Desk
+    @Binding var selection: String?
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        List(selection: $selection) {
+            ForEach(MessageListSection.groups(messages, sort: sort)) { group in
+                Section(group.title) {
+                    ForEach(group.messages, id: \.listSelectionID) { message in
+                        row(message)
+                    }
+                }
+            }
+            if hasMore {
+                Button("Load More Conversations") { Task { await desk.refreshList(more: true) } }
+            }
+        }.listStyle(.inset)
     }
 
     private func row(_ message: MessageItem) -> some View {
@@ -619,31 +748,10 @@ struct MessageList: View {
     }
 
     private func timestamp(_ date: Date) -> String {
-        if desk.sortOrder == .importantFirst && !Calendar.autoupdatingCurrent.isDateInToday(date) {
+        if sort == .importantFirst && !Calendar.autoupdatingCurrent.isDate(date, inSameDayAs: today) {
             return date.formatted(date: .abbreviated, time: .omitted)
         }
         return date.formatted(date: .omitted, time: .shortened)
-    }
-
-    private var emptyState: (String, String, String) {
-        if !desk.search.isEmpty { return ("No matches", "magnifyingglass", "Try another search in this mailbox.") }
-        if let risk = desk.activeRisk, !desk.location.isGlobalMailView {
-            return ("No matching messages", risk.symbol, "No messages in this mailbox match the selected risk.")
-        }
-        switch scope {
-        case .annoyance:
-            if client.state.annoyanceRules.isEmpty {
-                return ("No senders listed", "bell.slash", "Hold mail from a sender or company. Important messages still reach your inbox.")
-            }
-            return ("No held mail", "bell.slash", "Mail from listed senders appears here. Important messages go to your inbox.")
-        case .attention: return ("Nothing marked for attention", "sun.max", "Messages appear here when triage flags them for you.")
-        case .review: return ("Review is clear", "checkmark.circle", "Uncertain results appear here for a second look.")
-        case .safeMail: return ("No mail assessed as safe", TriageBand.safe.symbol, "Messages appear here when triage completes without warning signs.")
-        case .suspiciousMail: return ("No suspicious mail", TriageBand.suspicious.symbol, "Messages with suspicious signals or suspected spam appear here.")
-        case .scamMail: return ("No obvious scams", TriageBand.scam.symbol, "Messages with strong evidence of fraud appear here.")
-        case .smartTag(let tag): return ("No mail tagged " + tag.title, tag.symbol, "Daymail looks for this tag in ordinary mail across your accounts.")
-        default: return ("No messages", "tray", "Get mail to check this mailbox.")
-        }
     }
 }
 

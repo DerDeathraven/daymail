@@ -13,12 +13,23 @@ final class Desk: ObservableObject {
     @Published var turns: [MailChatTurn] = []
     @Published var chatAccountID: String?
     @Published var chatRunning = false
-    @Published var syncing = false
+    private enum ManualCheck { case idle, requested, visible }
+    @Published private var manualCheck = ManualCheck.idle
+    var syncing: Bool { manualCheck != .idle }
+    var manualCheckVisible: Bool { manualCheck == .visible }
     @Published var unsubscribeFeedbackMessageID: String?
     @Published var starting = true
     let client: MailClient
+    private(set) var notificationReturnLocation: Destination = .mail(.inbox)
 
     init(client: MailClient) { self.client = client }
+
+    func showNotificationMessage(_ id: String) {
+        // A restored workspace can finish onboarding checks before the preview hands off.
+        if case .welcome = sheet { sheet = nil }
+        if !location.isNotificationMessage { notificationReturnLocation = location }
+        location = .notificationMessage(id)
+    }
 
     func run(_ action: ClientAction) async {
         do { try await client.perform(action) }
@@ -27,11 +38,18 @@ final class Desk: ObservableObject {
     }
 
     func sync() async {
-        guard !syncing else { return }
-        syncing = true
-        defer { syncing = false }
+        guard !syncing, !client.state.accounts.isEmpty else { return }
+        manualCheck = .requested
+        let feedback = Task {
+            try await Task.sleep(for: .milliseconds(600))
+            try Task.checkCancellation()
+            manualCheck = .visible
+        }
+        defer {
+            feedback.cancel()
+            manualCheck = .idle
+        }
         await run(.synchronize)
-        await refreshList()
     }
 
     var activeRisk: TriageBand? {
@@ -119,15 +137,7 @@ final class Desk: ObservableObject {
     }
 
     func openMailURL(_ url: URL) {
-        guard url.scheme?.lowercased() == "mailto",
-              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
-        let values = Dictionary(grouping: components.queryItems ?? [], by: { $0.name.lowercased() })
-        var draft = ComposeDraft()
-        draft.to = ([components.path] + (values["to"] ?? []).compactMap(\.value)).filter { !$0.isEmpty }.joined(separator: ", ")
-        draft.cc = (values["cc"] ?? []).compactMap(\.value).joined(separator: ", ")
-        draft.bcc = (values["bcc"] ?? []).compactMap(\.value).joined(separator: ", ")
-        draft.subject = values["subject"]?.first?.value ?? ""
-        draft.body = values["body"]?.first?.value ?? ""
+        guard let draft = ComposeDraft(mailURL: url) else { return }
         compose(draft)
     }
 
@@ -154,11 +164,13 @@ enum ReplyMode {
 }
 
 enum DeskSheet: Identifiable {
+    case welcome
     case compose(ComposeDraft), account(AccountSettings), rule(FilingRule), folder(String), correct(MessageItem)
     case appleMailAccounts
     case annoyanceList(sender: String?)
     var id: String {
         switch self {
+        case .welcome: "welcome"
         case .compose(let draft): "compose-" + draft.id
         case .account(let account): "account-" + account.id
         case .appleMailAccounts: "apple-mail-accounts"
@@ -171,10 +183,15 @@ enum DeskSheet: Identifiable {
 }
 
 enum Destination: Hashable {
-    case mail(MailScope), chat, rules, activity, citedMessage(String)
+    case mail(MailScope), chat, rules, activity, citedMessage(String), notificationMessage(String)
 
     static let riskFilters: [Destination] = [.mail(.all), .mail(.safeMail), .mail(.suspiciousMail), .mail(.scamMail)]
     var isGlobalMailView: Bool { Self.riskFilters.contains(self) }
+
+    var isNotificationMessage: Bool {
+        if case .notificationMessage = self { return true }
+        return false
+    }
 
     var riskBand: TriageBand? {
         switch self {
@@ -202,6 +219,7 @@ enum Destination: Hashable {
         case .mail(.outbox): "Outbox"
         case let .mail(.folder(_, path)): path
         case .citedMessage: "Source Message"
+        case .notificationMessage: "Message"
         case .chat: "Ask Mail"
         case .rules: "Filing Rules"
         case .activity: "Activity"
@@ -224,7 +242,7 @@ enum Destination: Hashable {
         case .mail(.drafts): "doc"
         case .mail(.outbox): "paperplane"
         case .mail(.folder): "folder"
-        case .citedMessage: "envelope.open"
+        case .citedMessage, .notificationMessage: "envelope.open"
         case .chat: "bubble.left.and.text.bubble.right"
         case .rules: "arrow.triangle.branch"
         case .activity: "clock.arrow.circlepath"

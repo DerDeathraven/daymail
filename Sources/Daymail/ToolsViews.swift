@@ -111,6 +111,10 @@ struct AnnoyanceSenderButton: View {
 }
 
 extension UnsubscribeJob {
+    var hasBrowserHandoff: Bool {
+        handoffURL != nil && (phase == .needsUser || phase == .failed)
+    }
+
     var statusTitle: String {
         switch phase {
         case .queued: "Unsubscribe queued"
@@ -128,13 +132,14 @@ struct UnsubscribeRequestRow: View {
     let job: UnsubscribeJob
     @State private var running = false
     @State private var errorText: String?
+    @State private var showingBrowserSetup = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(job.statusTitle).font(.callout.weight(.medium))
                 Spacer(minLength: 4)
-                if (job.phase == .needsUser || job.phase == .failed), job.handoffURL != nil {
+                if job.hasBrowserHandoff {
                     Button("Finish in browser") { perform(.finishUnsubscribe(job.id)) }
                         .accessibilityIdentifier("unsubscribe.finish")
                 }
@@ -150,6 +155,16 @@ struct UnsubscribeRequestRow: View {
                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             if !job.detail.isEmpty { Text(verbatim: job.detail).font(.caption).textSelection(.enabled) }
             if let errorText { Text(errorText).font(.caption).foregroundStyle(.red) }
+            if job.hasBrowserHandoff {
+                Button("Check browser setup…") { showingBrowserSetup = true }
+                    .buttonStyle(.link)
+                    .accessibilityIdentifier("unsubscribe.checkSetup")
+                    .popover(isPresented: $showingBrowserSetup) {
+                        UnsubscribeSetupCheck()
+                            .padding(18)
+                            .frame(width: 390, alignment: .leading)
+                    }
+            }
         }
         .disabled(running)
         .accessibilityElement(children: .contain)

@@ -74,8 +74,7 @@ extension MailClient {
       changes.append(try JournalChange(put: true, bucket: "filed-" + account, key: digest))
     }
     try await repository.commit(changes)
-    events[item.id] = event
-    refreshState()
+    recordActivity(event)
     return intent
   }
 
@@ -96,8 +95,7 @@ extension MailClient {
       JournalChange(removing: intent.bucket, key: intent.message),
     ])
     setSyncIssue(nil, account: intent.origin.account.uuidString, operation: "move/" + intent.eventID)
-    events[item.id] = event
-    refreshState()
+    recordActivity(event)
   }
 
   func applyVerifiedMove(_ intent: MoveIntent, destination: MailLocation, recovered: Bool)

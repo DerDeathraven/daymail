@@ -35,6 +35,17 @@ private final class MailHeightObserver: NSObject, WKScriptMessageHandler {
 final class MailReadingWebView: WKWebView {
     var usesInternalScroll = false
 
+    // Link and image context menus can ask the system to open or download a URL
+    // outside the navigation delegate. Keep text and link copying available.
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        let copyItems = ["WKMenuItemIdentifierCopy", "WKMenuItemIdentifierCopyLink",
+                         "WKMenuItemIdentifierCopyImage", "WKMenuItemIdentifierSelectAll"]
+        for item in menu.items where !copyItems.contains(item.identifier?.rawValue ?? "") {
+            menu.removeItem(item)
+        }
+    }
+
     override func scrollWheel(with event: NSEvent) {
         if !usesInternalScroll, abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX), let enclosingScrollView {
             enclosingScrollView.scrollWheel(with: event)
@@ -51,15 +62,22 @@ final class MailHTMLRenderer: NSObject, WKNavigationDelegate {
     var heightChanged: ((CGFloat) -> Void)?
     var loadingFailed: (() -> Void)?
 
+    var remoteImagesFound: ((Bool) -> Void)?
+    var quotedHistoryFound: ((Bool) -> Void)?
+    var openLink: ((URL) -> Void)?
+    private let imageResources: MailImageResources
     private var documentID: String?
     private var navigation: WKNavigation?
     private var initialNavigationPending = false
 
-    override init() {
+    init(imageConfiguration: URLSessionConfiguration = .ephemeral) {
+        imageResources = MailImageResources(configuration: imageConfiguration)
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.preferences.tabFocusesLinks = true
+        config.setURLSchemeHandler(imageResources, forURLScheme: MailImageResources.scheme)
         config.mediaTypesRequiringUserActionForPlayback = .all
 
         let observer = MailHeightObserver()
@@ -70,6 +88,7 @@ final class MailHTMLRenderer: NSObject, WKNavigationDelegate {
         webView = MailReadingWebView(frame: .zero, configuration: config)
         super.init()
         webView.navigationDelegate = self
+        webView.allowsLinkPreview = false
         webView.allowsBackForwardNavigationGestures = false
         webView.setAccessibilityLabel("Formatted message")
         observer.measured = { [weak self] id, height in
@@ -81,14 +100,10 @@ final class MailHTMLRenderer: NSObject, WKNavigationDelegate {
     }
 
     private static let rules = Task { @MainActor in
-        let definition = #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}}]"#
+        let definition = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}}]"#
         return try await WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "Daymail.BlockEveryResource.v1", encodedContentRuleList: definition
+            forIdentifier: "Daymail.BlockDirectNetwork.v2", encodedContentRuleList: definition
         )
-    }
-
-    nonisolated static func presentation(_ html: String) throws -> String {
-        try MailHTMLPresentation.fragment(html)
     }
 
     func cancelDisplay() {
@@ -96,27 +111,37 @@ final class MailHTMLRenderer: NSObject, WKNavigationDelegate {
         navigation = nil
         initialNavigationPending = false
         webView.stopLoading()
+        imageResources.reset()
         webView.alphaValue = 0
     }
 
-    func display(_ html: String) async throws {
+    func display(_ html: String, style: MailVisualStyle = .original, inlineImages: [String: Data] = [:],
+                 showsRemoteImages: Bool = false, hidesQuotedHistory: Bool = false) async throws {
         try Task.checkCancellation()
         if documentID != nil { cancelDisplay() }
-        let id = UUID().uuidString
+        let id = UUID().uuidString.lowercased()
         documentID = id
 
-        let fragment = try await Task.detached(priority: .userInitiated) { try Self.presentation(html) }.value
+        let preparation = Task.detached(priority: .userInitiated) {
+            try MailHTMLPresentation.prepare(html, style: style, documentID: id, hidesQuotedHistory: hidesQuotedHistory)
+        }
+        let prepared = try await withTaskCancellationHandler {
+            try await preparation.value
+        } onCancel: { preparation.cancel() }
         let rules = try await Self.rules.value
         try Task.checkCancellation()
         guard documentID == id else { throw CancellationError() }
         guard let rules else { throw CocoaError(.featureUnsupported) }
         webView.configuration.userContentController.removeAllContentRuleLists()
         webView.configuration.userContentController.add(rules)
-        let policy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; media-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
+        imageResources.configure(id: id, sources: prepared.images, inlineImages: inlineImages, allowsRemote: showsRemoteImages)
+        quotedHistoryFound?(prepared.didHideQuotedHistory)
+        remoteImagesFound?(prepared.images.values.contains { $0.prefix(5).lowercased() == "http:" || $0.prefix(6).lowercased() == "https:" })
+        let policy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src daymail-image:; media-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
         let document = """
-            <!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="\(policy)">
-            <style>\(MailHTMLPresentation.stylesheet)</style>
-            </head><body style="margin:0"><main id="daymail-message" data-document-id="\(id)" style="display:flow-root">\(fragment)</main></body></html>
+            <!doctype html><html><head><meta charset="utf-8"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="\(policy)">
+            <style>\(prepared.stylesheet)</style>
+            </head><body style="margin:0"><main id="daymail-message" data-document-id="\(id)" style="display:flow-root">\(prepared.fragment)</main></body></html>
             """
         initialNavigationPending = true
         navigation = webView.loadHTMLString(document, baseURL: nil)
@@ -129,9 +154,14 @@ final class MailHTMLRenderer: NSObject, WKNavigationDelegate {
             && navigationAction.navigationType == .other && navigationAction.request.url?.absoluteString == "about:blank"
         if initialDocument { initialNavigationPending = false }
         decisionHandler(initialDocument ? .allow : .cancel)
+        if navigationAction.navigationType == .linkActivated, navigationAction.sourceFrame.isMainFrame,
+           documentID != nil, webView.alphaValue > 0, let url = navigationAction.request.url,
+           let scheme = url.scheme?.lowercased(), ["https", "http", "mailto"].contains(scheme) {
+            openLink?(url)
+        }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         if let navigation, navigation === self.navigation { webView.alphaValue = 1 }
     }
 
@@ -150,13 +180,28 @@ final class MailHTMLRenderer: NSObject, WKNavigationDelegate {
 
 struct SafeMailHTML: NSViewRepresentable {
     let html: String
+    let style: MailVisualStyle
+    let inlineImages: [String: Data]
+    let showsRemoteImages: Bool
+    let remoteImagesFound: (Bool) -> Void
+    let openLink: (URL) -> Void
     let heightChanged: (CGFloat) -> Void
     let failure: (String) -> Void
+    var hidesQuotedHistory = false
+    var quotedHistoryFound: (Bool) -> Void = { _ in }
+
+    struct Request: Equatable {
+        let html: String
+        let style: MailVisualStyle
+        let inlineImages: [String: Data]
+        let showsRemoteImages: Bool
+        let hidesQuotedHistory: Bool
+    }
 
     @MainActor final class Coordinator {
         let renderer = MailHTMLRenderer()
         var task: Task<Void, Never>?
-        var current: String?
+        var current: Request?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -164,14 +209,22 @@ struct SafeMailHTML: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.renderer.heightChanged = heightChanged
+        coordinator.renderer.remoteImagesFound = remoteImagesFound
+        coordinator.renderer.quotedHistoryFound = quotedHistoryFound
+        coordinator.renderer.openLink = openLink
         let showFallback = { failure("The formatted view is unavailable. Showing plain text.") }
         coordinator.renderer.loadingFailed = showFallback
-        guard coordinator.current != html else { return }
-        coordinator.current = html
+        let request = Request(html: html, style: style, inlineImages: inlineImages, showsRemoteImages: showsRemoteImages,
+                              hidesQuotedHistory: hidesQuotedHistory)
+        guard coordinator.current != request else { return }
+        coordinator.current = request
         coordinator.task?.cancel()
         coordinator.renderer.cancelDisplay()
         coordinator.task = Task { @MainActor in
-            do { try await coordinator.renderer.display(html) }
+            do {
+                try await coordinator.renderer.display(html, style: style, inlineImages: inlineImages, showsRemoteImages: showsRemoteImages,
+                                                       hidesQuotedHistory: hidesQuotedHistory)
+            }
             catch is CancellationError {}
             catch { if !Task.isCancelled { showFallback() } }
         }
@@ -181,6 +234,9 @@ struct SafeMailHTML: NSViewRepresentable {
         coordinator.task?.cancel()
         coordinator.renderer.heightChanged = nil
         coordinator.renderer.loadingFailed = nil
+        coordinator.renderer.remoteImagesFound = nil
+        coordinator.renderer.quotedHistoryFound = nil
+        coordinator.renderer.openLink = nil
         view.navigationDelegate = nil
         coordinator.renderer.cancelDisplay()
     }

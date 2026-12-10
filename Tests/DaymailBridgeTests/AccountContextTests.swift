@@ -170,6 +170,80 @@ func replyUsesCachedHistoryInOrderAndKeepsTheSelectedTargetLast() async throws {
 }
 
 @MainActor @Test
+func firstReplyAndRefinementUseSavedNotesForTheIntendedCorrespondent() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let client = MailClient(directory: directory)
+    client.environment.schedulesBackgroundWork = false
+    try await client.perform(.start)
+    let local = ContextInference()
+    client.intelligence = try IntelligenceEngine(directory: directory.appending(path: "TestAI"),
+        embedded: EmbeddedModel(directory: directory), local: local, cloud: NoContextCloud())
+    var account = AccountSettings()
+    account.address = "owner@example.test"
+    account.mode = .local
+    try await client.storeAccount(account)
+    let uuid = try #require(UUID(uuidString: account.id))
+    let recruiter = "maya@agency.example"
+    func add(_ n: UInt32, from: String, references: [String] = [], order: UInt32? = nil,
+             to: [String]? = nil, cc: [String] = [], bcc: [String] = []) async throws -> String {
+        let subject = references.isEmpty ? "Subject \(n)" : "Interview dates"
+        let remote = RemoteMessage(uid: n, subject: subject, sender: from, to: to ?? [account.address], cc: cc, bcc: bcc,
+                                   date: Date(timeIntervalSince1970: Double(1_700_000_000 + (order ?? n))),
+                                   messageID: "<m\(n)@agency.example>", references: references, text: "Source body \(n)")
+        let folder = from == account.address ? "Sent" : "INBOX"
+        return try await client.cache(remote, in: MailLocation(uuid, folder, 1, n), body: true, historical: true)
+    }
+    func finishJobs() async throws {
+        _ = try await client.maintainProfiles(limit: 30)
+        while let job = try await client.repository.nextProfileSummary(now: .now, cachedOnly: true) {
+            #expect(try await client.repository.finishProfileSummary(job, summary: "Interaction \(job.message.location.uid)"))
+        }
+        while let job = try await client.repository.nextMailSummary(now: .now, cachedOnly: true) {
+            let summary: String
+            switch job {
+            case .message(let turn): summary = "Digest \(turn.message.location.uid)"
+            case .conversation(let thread): summary = "Recap through \(try #require(thread.messages.last).location.uid)"
+            }
+            #expect(try await client.repository.finishMailSummary(job, summary: summary))
+        }
+    }
+    _ = try await add(1, from: recruiter)
+    _ = try await add(2, from: "other@agency.example")
+    _ = try await add(3, from: recruiter)
+    let target = try await add(4, from: recruiter, references: ["<m3@agency.example>"])
+    _ = try await add(7, from: recruiter, order: 2, cc: ["team@agency.example"])
+    _ = try await add(8, from: account.address, order: 2, to: ["team@agency.example"], bcc: [recruiter])
+    try await finishJobs()
+    func input(for audience: [String], refining: Bool = false) async throws -> [[String: Any]] {
+        _ = try await client.suggestReply(to: target, accountID: account.id, draftBody: "",
+            turns: refining ? [.init(instruction: "", body: "Prior proposal")] : [],
+            instruction: refining ? "Shorter" : "", recipients: audience)
+        let json = try #require(await local.inputs.last)
+        let fields = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        return try #require(fields["messages"] as? [[String: Any]])
+    }
+    for refining in [false, true] {
+        let evidence = try await input(for: [recruiter], refining: refining)
+        #expect(evidence.last?["body"] as? String == "Source body 4")
+        #expect(evidence.last?["isReplyTarget"] as? Bool == true)
+        #expect(evidence.compactMap { $0["savedNoteKind"] as? String } ==
+                ["messageSummary", "conversationSummary", "contactInteraction"])
+        #expect(evidence.compactMap { $0["body"] as? String } ==
+                ["Source body 3", "Digest 4", "Recap through 4", "Interaction 1", "Source body 4"])
+    }
+    for audience in [[recruiter, "other@agency.example"], ["other@agency.example"], []] {
+        let evidence = try await input(for: audience)
+        #expect(!evidence.contains { $0["savedNoteKind"] as? String == "contactInteraction" })
+    }
+    _ = try await add(5, from: recruiter, references: ["<m3@agency.example>"])
+    _ = try await add(6, from: recruiter)
+    try await finishJobs()
+    let oldReply = try await input(for: [recruiter]).compactMap { $0["body"] as? String }
+    #expect(oldReply == ["Source body 3", "Digest 4", "Interaction 1", "Source body 4"])
+}
+
+@MainActor @Test
 func summaryAndReplyUseOnlyTheSelectedAccountsMatchingPrompt() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -45,14 +45,21 @@ extension MailClient {
     if settings.replyBasePrompt == "" { settings.replyBasePrompt = nil }
     let account = AccountMailbox(settings: settings, folders: accounts[settings.id]?.folders ?? [])
     try await repository.put(account, bucket: "account", key: account.id)
-    if state.selected?.accountID == settings.id,
-      accounts[settings.id]?.settings.summaryBasePrompt != settings.summaryBasePrompt {
-      state.summary = ""
+    let summaryPromptChanged = accounts[settings.id]?.settings.summaryBasePrompt != settings.summaryBasePrompt
+    if summaryPromptChanged {
+      state.mailSummaryRevision &+= 1
+      if state.selected?.accountID == settings.id { state.summary = "" }
+    }
+    if accounts[account.id]?.settings.trustedAuthService != settings.trustedAuthService {
+      state.profileRevision &+= 1
     }
     accounts[account.id] = account
     transports[account.id] = nil
     idleTasks.removeValue(forKey: account.id)?.cancel()
     refreshState()
+    if summaryPromptChanged, let selected = state.selected, selected.accountID == settings.id {
+      try await refreshConversation(anchorID: selected.id, listRequest: listGeneration)
+    }
     if environment.schedulesBackgroundWork { Task { await self.backgroundSync() } }
   }
 

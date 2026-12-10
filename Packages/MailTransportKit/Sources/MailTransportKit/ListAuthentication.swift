@@ -32,9 +32,11 @@ extension ListFields {
             guard let service = clauses.first?.trimmingCharacters(in: .whitespaces).lowercased(),
                   !service.isEmpty, trusted.contains(service) else { continue }
             for clause in clauses.dropFirst() {
-                let words = clause.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-                guard let method = words.first, method.hasPrefix("dmarc=") else { continue }
-                guard method == "dmarc=pass",
+                let normalized = clause.lowercased().replacingOccurrences(of: #"[ \t]*=[ \t]*"#, with: "=",
+                                                                          options: .regularExpression)
+                let words = normalized.split(whereSeparator: \.isWhitespace).map(String.init)
+                guard let method = words.first, method.hasPrefix("dmarc=") || method.hasPrefix("dmarc/") else { continue }
+                guard ["dmarc=pass", "dmarc/1=pass"].contains(method),
                       let properties = Self.parameters(Array(words.dropFirst())),
                       properties["header.from"] == domain else { return false }
                 confirmed = true

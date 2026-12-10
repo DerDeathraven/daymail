@@ -11,31 +11,151 @@ struct Reader: View {
         let members = messages.contains { $0.id == message.id } ? messages : [message]
         ConversationReader(anchor: message, messages: members) { id in
             try await client.conversationMessage(id, anchorID: message.id)
-        }.id(message.id)
+        }
+        .id([message.accountID, message.id])
     }
+}
+
+private struct ThreadSummaryHeader: View {
+    let anchorID: String
+    let progress: ThreadSummaryProgress?
+    var position: (current: Int, total: Int)?
+    var messageCounts: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Text(position == nil ? "Email summary" : "This conversation").font(.headline)
+                Spacer(minLength: 0)
+                if let position {
+                    Text("\(position.current) / \(position.total)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .fixedSize()
+                        .accessibilityLabel("Current message")
+                        .accessibilityValue("\(position.current) of \(position.total)")
+                        .accessibilityIdentifier("conversation.position")
+                }
+                if let progress { ThreadSummaryControl(anchorID: anchorID, progress: progress) }
+            }
+            .lineLimit(1)
+            .frame(minHeight: 24)
+            if let messageCounts {
+                Text(verbatim: messageCounts).font(.caption).foregroundStyle(.secondary)
+            }
+            if let progress {
+                Text(verbatim: progress.readerStatus)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("AI summaries")
+                    .accessibilityValue(progress.readerStatus)
+                    .accessibilityIdentifier("conversation.summaryProgress")
+            }
+        }
+    }
+}
+
+private struct ThreadSummaryControl: View {
+    @EnvironmentObject private var client: MailClient
+    @EnvironmentObject private var desk: Desk
+    let anchorID: String
+    let progress: ThreadSummaryProgress
+
+    var body: some View {
+        if progress.canMoveForward {
+            Button {
+                Task {
+                    do {
+                        try await client.perform(.prioritizeThreadSummaries(anchorID))
+                    } catch is CancellationError {
+                    } catch {
+                        desk.failure = error.localizedDescription
+                    }
+                }
+            } label: {
+                symbol
+            }
+            .buttonStyle(.borderless)
+            .help("Move this thread’s AI summaries to the front of the queue")
+            .accessibilityLabel("Prioritize thread summaries")
+            .accessibilityValue(progress.readerStatus)
+            .accessibilityIdentifier("conversation.prioritizeSummaries")
+        } else {
+            symbol
+                .help(progress.readerStatus)
+                .accessibilityLabel("AI summaries")
+                .accessibilityValue(progress.readerStatus)
+        }
+    }
+
+    private var symbol: some View {
+        Group {
+            if progress.showsSpinner {
+                ProgressView().progressViewStyle(.circular).controlSize(.small)
+            } else if progress.phase == .complete {
+                Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+            } else {
+                Image(systemName: progress.canMoveForward ? "arrow.up.to.line" : "clock")
+            }
+        }
+        .frame(width: 24, height: 24)
+        .contentShape(Rectangle())
+    }
+}
+
+extension ThreadSummaryProgress {
+    var canMoveForward: Bool {
+        if case .queued(let ahead) = phase, let ahead, ahead > 0 { return true }
+        return hasUnprioritized
+    }
+
+    var showsSpinner: Bool {
+        switch phase {
+        case .generating: return true
+        case .queued: return prioritized
+        default: return false
+        }
+    }
+
+    var readerStatus: String {
+        let count = "\(completed) of \(total) ready"
+        switch phase {
+        case .queued(let ahead):
+            guard let ahead else { return count + " · Queued" }
+            return count + (ahead == 0 ? " · Up next" : " · \(ahead) ahead")
+        case .generating: return count + " · Summarizing…"
+        case .complete: return count
+        case .waitingForModel: return count + " · Waiting for model"
+        case .retry(let date): return count + " · Retry at " + date.formatted(date: .omitted, time: .shortened)
+        case .paused: return count + " · Paused"
+        }
+    }
+}
+
+/// The store publishes chronological headers. The reader indexes that same snapshot newest first.
+struct ReaderMessages: RandomAccessCollection {
+    let chronological: [MessageItem]
+    var startIndex: Int { 0 }
+    var endIndex: Int { chronological.count }
+    subscript(index: Int) -> MessageItem { chronological[endIndex - 1 - index] }
 }
 
 struct ConversationReader: View {
     @EnvironmentObject private var client: MailClient
     let anchor: MessageItem
-    let messages: [MessageItem]
+    let messages: ReaderMessages
     let loadMessage: @MainActor (String) async throws -> MessageItem
     @State private var activeID: String?
     @State private var requestedID: String?
-    @State private var showingMap = false
-    @State private var tab: InspectorTab
-    @State private var authenticatedTurns: [String: String] = [:]
+    @State private var showingDetails = false
+    @State private var displays: [String: MessageDisplayState] = [:]
 
-    private enum InspectorTab { case conversation, profile }
-
-    init(anchor: MessageItem, messages: [MessageItem],
+    init(anchor: MessageItem, messages chronologicalMessages: [MessageItem],
          loadMessage: @escaping @MainActor (String) async throws -> MessageItem) {
         self.anchor = anchor
-        self.messages = messages
+        self.messages = ReaderMessages(chronological: chronologicalMessages)
         self.loadMessage = loadMessage
         _activeID = State(initialValue: anchor.id)
         _requestedID = State(initialValue: anchor.id)
-        _tab = State(initialValue: messages.count == 1 ? .profile : .conversation)
     }
 
     var body: some View {
@@ -47,37 +167,60 @@ struct ConversationReader: View {
                         HStack {
                             Text(messages.count == 1 ? "Message" : "Conversation").font(.headline)
                             Spacer()
-                            Button {
-                                showingMap = true
-                            } label: {
-                                if tab == .profile {
-                                    Label("Profile", systemImage: "person.crop.rectangle")
-                                } else {
-                                    Label("Message \(currentIndex + 1) of \(messages.count)", systemImage: "list.number")
+                            if let summaryProgress {
+                                if summaryProgress.prioritized || summaryProgress.showsSpinner {
+                                    Text(verbatim: summaryProgress.readerStatus)
+                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                 }
+                                ThreadSummaryControl(anchorID: anchor.id, progress: summaryProgress)
+                            }
+                            Button {
+                                showingDetails = true
+                            } label: {
+                                Label("Details", systemImage: "sidebar.right")
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel(tab == .profile ? "Open profile" : "Conversation map, message \(currentIndex + 1) of \(messages.count)")
+                            .accessibilityLabel("Show sender and conversation details")
                             .accessibilityIdentifier("conversation.compactMap")
-                            .popover(isPresented: $showingMap, arrowEdge: .bottom) {
+                            .popover(isPresented: $showingDetails, arrowEdge: .bottom) {
                                 inspector.frame(width: 284, height: 390)
+                                    .background { numberShortcuts }
                             }
                         }.padding(.horizontal, 16).padding(.vertical, 9)
                         Divider()
                     }
                     if messages.count == 1 {
-                        MessagePresentation(message: anchor, inConversation: false, isCurrent: true, showsSummary: true)
+                        MessagePresentation(message: anchor, inConversation: false, earlierSnippet: nil, isCurrent: true,
+                                            display: display(for: anchor.id))
                     } else {
-                        timeline.onPreferenceChange(AuthenticatedTurn.self) { authenticatedTurns = $0 }
+                        timeline
                     }
                 }
                 if !compact {
                     Divider()
-                    inspector.frame(width: tab == .profile ? min(300, max(220, available.size.width * 0.32)) : 178)
+                    inspector.frame(width: min(300, max(220, available.size.width * 0.32)))
                 }
+            }
+            .background {
+                if !compact || !showingDetails { numberShortcuts }
             }
         }
         .background(.background)
+    }
+
+    // Keep numbered shortcuts available even for rows outside the history preview.
+    @ViewBuilder private var numberShortcuts: some View {
+        if messages.count > 1 {
+            ZStack {
+                ForEach(messages.prefix(9).enumerated(), id: \.element.id) { index, item in
+                    Button("Jump to message \(index + 1)") { jump(to: item.id) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
+                }
+            }
+            .frame(width: 0, height: 0).clipped().opacity(0)
+            .allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 
     private var timeline: some View {
@@ -87,7 +230,9 @@ struct ConversationReader: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(messages.enumerated(), id: \.element.id) { index, item in
                             ConversationCard(item: item, anchor: anchor, index: index,
+                                             earlierSnippet: index + 1 < messages.count ? messages[index + 1].snippet : nil,
                                              isCurrent: (requestedID ?? activeID ?? anchor.id) == item.id,
+                                             display: display(for: item.id),
                                              loadMessage: loadMessage)
                                 .frame(minHeight: index == messages.count - 1 ? viewport.size.height : nil,
                                        alignment: .topLeading)
@@ -95,22 +240,23 @@ struct ConversationReader: View {
                                     if item.id == requestedID {
                                         GeometryReader { geometry in
                                             Color.clear.preference(key: RequestedCardOffset.self,
-                                                value: geometry.frame(in: .named("conversation.viewport")).minY)
+                                                value: geometry.frame(in: .named("conversation.document")).minY)
                                         }
                                     }
                                 }
                                 .id(item.id)
                         }
                     }.scrollTargetLayout()
+                        .coordinateSpace(name: "conversation.document")
                 }
-                .coordinateSpace(name: "conversation.viewport")
                 .scrollPosition(id: $activeID, anchor: .top)
                 .onChange(of: requestedID, initial: true) { _, id in
                     if let id { proxy.scrollTo(id, anchor: .top) }
                 }
-                // Cached HTML and newly fetched bodies can change the heights above a jump.
+                // Realign a jump when a body above it changes height. Wheel movement
+                // changes the viewport offset, but leaves the card's document offset alone.
                 .onPreferenceChange(RequestedCardOffset.self) { offset in
-                    if let id = requestedID, let offset, abs(offset) > 1 { proxy.scrollTo(id, anchor: .top) }
+                    if let id = requestedID, offset != nil { proxy.scrollTo(id, anchor: .top) }
                 }
                 .onScrollPhaseChange { _, phase in
                     if phase == .tracking || phase == .interacting { requestedID = nil }
@@ -123,34 +269,68 @@ struct ConversationReader: View {
         (requestedID ?? activeID).flatMap { id in messages.firstIndex { $0.id == id } } ?? 0
     }
 
+    private var summaryProgress: ThreadSummaryProgress? {
+        guard let progress = client.state.threadSummaryProgress, progress.total > 0,
+              progress.conversationID == anchor.conversationID else { return nil }
+        return progress
+    }
+
     private var inspector: some View {
-        VStack(spacing: 0) {
-            Picker("Message sidebar", selection: $tab) {
-                Text("Conversation").tag(InspectorTab.conversation)
-                Text("Profile").tag(InspectorTab.profile)
-            }
-            .labelsHidden().pickerStyle(.segmented).controlSize(.small).padding(8)
-            .accessibilityIdentifier("reader.inspectorTabs")
-            Divider()
-            switch tab {
-            case .conversation:
-                navigator
-            case .profile:
-                let active = messages[currentIndex]
-                let message = active.id == anchor.id ? anchor : active
-                let owner = client.state.accounts.first { $0.id == message.accountID }?.settings.address ?? ""
-                SenderProfilePanel(accountID: message.accountID, addresses: message.profileAddresses(excluding: owner),
-                                   message: message, authenticatedDomain: client.authenticatedDomain(for: message) ?? authenticatedTurns[message.id])
-                    .id(message.id)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if messages.count > 1 {
+                    ConversationMap(messages: messages, anchorID: anchor.id, progress: summaryProgress, currentIndex: currentIndex,
+                                    modelInstalled: client.state.modelInstalled, jump: jump)
+                    Divider()
+                } else if !anchor.isServerDraft {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ThreadSummaryHeader(anchorID: anchor.id, progress: summaryProgress)
+                        SidebarMessageRecap(sender: anchor.readerSender, text: anchor.readerRecap(modelInstalled: client.state.modelInstalled))
+                        if !client.state.modelInstalled && anchor.awaitsReaderRecap {
+                            modelSetupHint
+                        }
+                    }
+                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    Divider()
+                }
+                let owner = client.state.accounts.first { $0.id == anchor.accountID }?.settings.address ?? ""
+                SenderProfilePanel(accountID: anchor.accountID, addresses: anchor.profileAddresses(excluding: owner),
+                                   message: anchor)
             }
         }
     }
 
-    private var navigator: some View {
-        ConversationMap(messages: messages, currentIndex: currentIndex) { id in
-            showingMap = false
-            requestedID = id
-            activeID = id
+    private func jump(to id: String) {
+        showingDetails = false
+        requestedID = id
+        activeID = id
+    }
+
+    // Keep a card's choice while its body is temporarily unloaded or its verdict is refreshed.
+    private func display(for id: String) -> Binding<MessageDisplayState> {
+        Binding(get: { displays[id] ?? MessageDisplayState() }, set: { displays[id] = $0 })
+    }
+}
+
+@MainActor private var modelSetupHint: some View {
+    Text("To generate summaries, install the local model in Settings → Intelligence.")
+        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+}
+
+private struct SidebarMessageRecap: View {
+    let sender: String
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: sender)
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+            Text(verbatim: text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -162,80 +342,97 @@ private struct RequestedCardOffset: PreferenceKey {
     }
 }
 
-private struct AuthenticatedTurn: PreferenceKey {
-    static var defaultValue: [String: String] { [:] }
-    static func reduce(value: inout [String: String], nextValue: () -> [String: String]) {
-        value.merge(nextValue()) { _, current in current }
-    }
-}
-
 private struct ConversationMap: View {
-    let messages: [MessageItem]
+    let messages: ReaderMessages
+    let anchorID: String
+    let progress: ThreadSummaryProgress?
     let currentIndex: Int
+    let modelInstalled: Bool
     var jump: (String) -> Void
     @FocusState private var focusedID: String?
 
+    @State private var preview = SidebarHistoryPreview.conversation
+    @State private var keyboardPageID: String?
+
+    private var visibleIndices: Range<Int> {
+        let centerID = keyboardPageID ?? anchorID
+        let center = messages.firstIndex { $0.id == centerID } ?? 0
+        return preview.indices(around: center, total: messages.count)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            let sent = messages.filter(\.isConversationSent).count
+        VStack(alignment: .leading, spacing: 8) {
+            let sent = messages.count(where: \.isConversationSent)
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(messages.count) messages").font(.headline)
-                Text("\(sent) sent · \(messages.count - sent) received")
-                    .font(.caption).foregroundStyle(.secondary)
-            }.padding(12)
-            Divider()
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(messages.enumerated(), id: \.element.id) { index, item in
-                            let current = index == currentIndex
-                            Button {
-                                jump(item.id)
-                            } label: {
-                                HStack(alignment: .center, spacing: 7) {
-                                    Text("\(index + 1)").font(.caption.monospacedDigit().weight(.semibold))
-                                        .frame(minWidth: 18)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Label(item.directionTitle, systemImage: item.directionSymbol)
-                                            .font(.caption.weight(.semibold)).foregroundStyle(item.directionTint)
-                                        Text(item.sender.isEmpty ? item.senderAddress : item.sender)
-                                            .font(.caption).lineLimit(1)
-                                        Text(item.date.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
-                                            .font(.caption2).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.horizontal, 6).padding(.vertical, 6)
-                                .background(current ? Color.primary.opacity(0.10) : .clear,
-                                            in: RoundedRectangle(cornerRadius: 6))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .focused($focusedID, equals: item.id)
-                            .keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character(String(index + 1))),
-                                                                          modifiers: [.command, .option]) : nil)
-                            .accessibilityLabel("Message \(index + 1) of \(messages.count), \(item.directionTitle), \(item.sender), \(item.date.formatted())")
-                            .accessibilityAddTraits(current ? .isSelected : [])
-                            .accessibilityIdentifier("conversation.jump." + item.id)
-                            .id(item.id)
-                        }
-                    }.padding(5)
+                ThreadSummaryHeader(anchorID: anchorID, progress: progress, position: (currentIndex + 1, messages.count),
+                                    messageCounts: "\(messages.count) messages · \(sent) sent · \(messages.count - sent) received")
+                if !modelInstalled && visibleIndices.contains(where: { messages[$0].awaitsReaderRecap }) {
+                    modelSetupHint
                 }
-                .onChange(of: currentIndex, initial: true) { _, value in
-                    guard messages.indices.contains(value) else { return }
-                    proxy.scrollTo(messages[value].id)
+            }
+            ForEach(visibleIndices, id: \.self) { index in
+                row(at: index)
+            }
+            if preview.limit < messages.count {
+                Button("Expand to see more") { preview.expand() }
+                    .buttonStyle(.link)
+                    .accessibilityHint("Show more messages from this conversation")
+                    .accessibilityIdentifier("conversation.expandMap")
+            }
+            if preview.isExpanded {
+                Button("Show less") {
+                    preview.collapse()
+                    keyboardPageID = nil
                 }
-                .onKeyPress(.upArrow) { step(-1) }
-                .onKeyPress(.downArrow) { step(1) }
+                    .buttonStyle(.link)
+                    .accessibilityIdentifier("conversation.collapseMap")
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .onKeyPress(.upArrow) { step(-1) }
+        .onKeyPress(.downArrow) { step(1) }
+    }
+
+    private func row(at index: Int) -> some View {
+        let item = messages[index]
+        let current = index == currentIndex
+        let recap = item.readerRecap(modelInstalled: modelInstalled)
+        return Button {
+            jump(item.id)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text("\(index + 1)").font(.caption.monospacedDigit().weight(.semibold))
+                    .frame(minWidth: 18)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Label(item.directionTitle, systemImage: item.directionSymbol)
+                            .font(.caption.weight(.semibold)).foregroundStyle(item.directionTint)
+                        Spacer(minLength: 4)
+                        Text(item.date.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }.lineLimit(1)
+                    SidebarMessageRecap(sender: item.readerSender, text: recap)
+                }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(current ? Color.primary.opacity(0.10) : .clear,
+                        in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focused($focusedID, equals: item.id)
+        .accessibilityLabel("Message \(index + 1) of \(messages.count), \(item.directionTitle), \(item.readerSender), \(item.date.formatted())")
+        .accessibilityValue(Text(verbatim: recap))
+        .accessibilityAddTraits(current ? .isSelected : [])
+        .accessibilityIdentifier("conversation.jump." + item.id)
     }
 
     private func step(_ delta: Int) -> KeyPress.Result {
         let focusedIndex = messages.firstIndex { $0.id == focusedID } ?? currentIndex
         let next = focusedIndex + delta
         guard messages.indices.contains(next) else { return .ignored }
+        // Only a deliberate move of keyboard focus may page the index while navigating.
+        if !visibleIndices.contains(next) { keyboardPageID = messages[next].id }
         focusedID = messages[next].id
         jump(messages[next].id)
         return .handled
@@ -243,11 +440,12 @@ private struct ConversationMap: View {
 }
 
 private struct ConversationCard: View {
-    @EnvironmentObject private var client: MailClient
     let item: MessageItem
     let anchor: MessageItem
     let index: Int
+    let earlierSnippet: String?
     let isCurrent: Bool
+    @Binding var display: MessageDisplayState
     let loadMessage: @MainActor (String) async throws -> MessageItem
     @State private var hydrated: MessageItem?
     @State private var hydratedFor: MessageItem?
@@ -257,9 +455,19 @@ private struct ConversationCard: View {
     @State private var lastAnchorAttempt = 0
     @State private var retryingAnchor = false
 
+    // A prepared recap can arrive while a reader is scrolling. Only body or header changes need a reload.
+    private var bodyLoadHeader: MessageItem {
+        var header = item
+        header.savedMessageSummary = nil
+        header.savedConversationSummary = nil
+        header.conversationSummaryUpdating = nil
+        header.loadedSummaryRevision = nil
+        return header
+    }
+
     private var displayed: MessageItem? {
         if item.id == anchor.id, anchor.bodyLoadError == nil { return anchor }
-        return hydratedFor == item ? hydrated : nil
+        return hydratedFor == bodyLoadHeader ? hydrated : nil
     }
 
     private var loadError: String? {
@@ -268,23 +476,27 @@ private struct ConversationCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("\(index + 1)").font(.callout.monospacedDigit().weight(.semibold))
-                Label(item.directionTitle, systemImage: item.directionSymbol)
-                    .font(.callout.weight(.semibold))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text("\(index + 1)").font(.callout.monospacedDigit().weight(.semibold))
+                    Label(item.directionTitle, systemImage: item.directionSymbol)
+                        .font(.callout.weight(.semibold))
+                    Spacer(minLength: 4)
+                    Text(item.date.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .foregroundStyle(item.directionTint)
+                Text(verbatim: item.readerSender).font(.headline)
             }
-            .foregroundStyle(item.directionTint)
             .padding(.horizontal, 20).padding(.top, 14)
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("conversation.byline." + item.id)
             if let message = displayed {
-                MessagePresentation(message: message, inConversation: true,
-                                    isCurrent: isCurrent, showsSummary: item.id == anchor.id)
-                    .preference(key: AuthenticatedTurn.self,
-                                value: isCurrent ? client.authenticatedDomain(for: message).map { [item.id: $0] } ?? [:] : [:])
+                MessagePresentation(message: message, inConversation: true, earlierSnippet: earlierSnippet,
+                                    isCurrent: isCurrent, display: $display)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             } else {
                 VStack(alignment: .leading, spacing: 9) {
-                    Text(item.sender.isEmpty ? item.senderAddress : item.sender).font(.headline)
                     Text(item.subject).lineLimit(2)
                     if let error = loadError {
                         Text(error).font(.caption).foregroundStyle(.secondary)
@@ -300,7 +512,7 @@ private struct ConversationCard: View {
             }
             Divider()
         }
-        .task(id: LoadRequest(item: item, attempt: retry)) { await load() }
+        .task(id: LoadRequest(item: bodyLoadHeader, attempt: retry)) { await load() }
         .onDisappear {
             retryingAnchor = false
             if item.id != anchor.id {
@@ -329,7 +541,7 @@ private struct ConversationCard: View {
             let message = try await loadMessage(item.id)
             try Task.checkCancellation()
             hydrated = message
-            hydratedFor = item
+            hydratedFor = bodyLoadHeader
             retryingAnchor = false
         } catch is CancellationError {
             guard !Task.isCancelled else { return }
@@ -344,6 +556,33 @@ private struct ConversationCard: View {
     }
 }
 
+extension MessageItem {
+    var readerSender: String {
+        let from = sender.trimmingCharacters(in: .whitespacesAndNewlines)
+        if from.hasSuffix(">"), let bracket = from.firstIndex(of: "<"),
+           !from[from.index(after: bracket)...].contains("<") {
+            let name = from[..<bracket].trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            if !name.isEmpty { return name }
+        } else if !from.isEmpty { return from }
+        if !senderAddress.isEmpty { return senderAddress }
+        return isConversationSent ? "You" : "Unknown sender"
+    }
+
+    var awaitsReaderRecap: Bool {
+        !isServerDraft && (!archiveExcluded || isConversationSent) &&
+            (savedMessageSummary?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    func readerRecap(modelInstalled: Bool) -> String {
+        if let savedMessageSummary {
+            let recap = MailRecap.compact(savedMessageSummary)
+            if !recap.isEmpty { return recap }
+        }
+        return awaitsReaderRecap && modelInstalled ? "AI summary pending" : "No AI summary available."
+    }
+}
+
 private extension MessageItem {
     var directionTitle: String { isConversationSent ? "Sent" : "Received" }
     var directionSymbol: String { isConversationSent ? "arrow.up.right" : "arrow.down.left" }
@@ -355,11 +594,11 @@ private struct MessagePresentation: View {
     @EnvironmentObject private var desk: Desk
     let message: MessageItem
     let inConversation: Bool
+    let earlierSnippet: String?
     let isCurrent: Bool
-    let showsSummary: Bool
+    @Binding var display: MessageDisplayState
     @State private var preview: URL?
     @State private var showingExplanation = false
-    @State private var summarizing = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -416,15 +655,18 @@ private struct MessagePresentation: View {
                 }
                 Text(message.subject.isEmpty ? "(No subject)" : message.subject)
                     .font(.system(size: 24, weight: .semibold)).textSelection(.enabled)
-                HStack(alignment: .center, spacing: 10) {
-                    Image(systemName: "person.crop.circle.fill").font(.title).symbolRenderingMode(.hierarchical).foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(message.sender.isEmpty ? message.senderAddress : message.sender).font(.headline)
-                        if !message.senderAddress.isEmpty { Text(message.senderAddress).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    Text(message.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-                }.textSelection(.enabled)
+                if !inConversation {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(verbatim: message.readerSender).font(.headline)
+                            .accessibilityIdentifier("message.byline." + message.id)
+                        Spacer(minLength: 4)
+                        Text(message.date.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.textSelection(.enabled)
+                }
+                if !message.senderAddress.isEmpty && message.senderAddress != message.readerSender {
+                    Text("From  " + message.senderAddress).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                }
                 if !message.replyTo.isEmpty && message.replyTo.caseInsensitiveCompare(message.senderAddress) != .orderedSame {
                     Text("Reply to  " + message.replyTo).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
@@ -457,26 +699,9 @@ private struct MessagePresentation: View {
                         .buttonStyle(.link)
                 }.font(.callout).foregroundStyle(.secondary)
             }
-            if showsSummary {
-                Button {
-                    Task {
-                        summarizing = true
-                        await desk.run(.summarize(message.id))
-                        summarizing = false
-                    }
-                } label: { Label(summarizing ? "Summarizing…" : "Summarize", systemImage: "text.quote") }
-                    .disabled(summarizing).controlSize(.small)
-            }
-            if showsSummary, !client.state.summary.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Conversation summary").font(.headline)
-                    Text(client.state.summary).textSelection(.enabled)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 9))
-            }
             Divider()
-            // A revised assessment immediately reapplies the default display format.
-            MessageBody(message: message).id(message.riskBand)
+            MessageBody(message: message, display: $display, compose: { desk.compose($0) },
+                        earlierSnippet: earlierSnippet)
             if !message.attachments.isEmpty {
                 Divider()
                 Text("Attachments").font(.headline)
@@ -494,7 +719,7 @@ private struct MessagePresentation: View {
                     }.buttonStyle(.bordered).disabled(item.localURL == nil)
                 }
             }
-        }.padding(24).frame(maxWidth: 820)
+        }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var unsubscribeHint: String {
@@ -516,83 +741,7 @@ private struct MessagePresentation: View {
     }
 }
 
-struct MessageBody: View {
-    let message: MessageItem
-    @State private var formatChoice: Bool?
-    @State private var formatError: String?
-    @State private var htmlHeight: CGFloat = 32
-
-    private var formatted: Binding<Bool> {
-        Binding(get: { formatChoice ?? (message.riskBand == .safe) }, set: {
-            formatError = nil
-            formatChoice = $0
-        })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let html = message.htmlBody, !html.isEmpty {
-                Picker("Display format", selection: formatted) {
-                    Text("Plain text").tag(false)
-                    Text("Formatted").tag(true)
-                }
-                .pickerStyle(.segmented).fixedSize()
-                if formatted.wrappedValue {
-                    SafeMailHTML(html: html, heightChanged: { htmlHeight = $0 }, failure: { reason in
-                        formatError = reason
-                        formatChoice = false
-                    })
-                    .frame(maxWidth: .infinity)
-                    .frame(height: htmlHeight)
-                } else {
-                    plainText
-                }
-            } else {
-                plainText
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var plainText: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let formatError { Text(formatError).font(.caption).foregroundStyle(.secondary) }
-            Text(message.body.isEmpty ? (message.snippet.isEmpty ? "No displayable text." : message.snippet) : message.body)
-                .textSelection(.enabled).font(.body).lineSpacing(4)
-        }
-    }
-}
-
-extension TriageBand {
-    var symbol: String {
-        switch self {
-        case .safe: "checkmark.shield.fill"
-        case .suspicious: "exclamationmark.triangle.fill"
-        case .scam: "exclamationmark.octagon.fill"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .safe: .green
-        case .suspicious: .orange
-        case .scam: .red
-        }
-    }
-}
-
 extension MessageItem {
-    var riskLabel: String {
-        switch riskBand {
-        case .safe: "Looks safe"
-        case .suspicious: risk == "spam" ? "Suspected spam" : "Suspicious"
-        case .scam: "Obvious scam"
-        case nil: requiresReview || !analysisSource.isEmpty ? "Needs review" : "Awaiting analysis"
-        }
-    }
-
-    var hasRiskWarning: Bool { riskBand == .scam || riskBand == .suspicious }
-
     var displayedSmartTags: [MailSmartTag] {
         guard !smartTags.isEmpty, risk == "ordinary", !hasRiskWarning else { return [] }
         return MailSmartTag.allCases.filter { smartTags.contains($0) }
@@ -614,18 +763,6 @@ extension MessageItem {
         if current.isEmpty { return version }
         if revision == current { return "Current · " + version }
         return archiveExcluded ? "Previous · " + version : version + " · awaiting reanalysis"
-    }
-}
-
-struct MailRiskIcon: View {
-    let message: MessageItem
-
-    var body: some View {
-        Image(systemName: message.riskBand?.symbol ?? "questionmark.circle")
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(message.riskBand?.tint ?? .secondary)
-            .accessibilityLabel("Triage: \(message.riskLabel)")
-            .help(message.riskBand == .safe ? "Looks safe · Completed triage found no warning signs." : message.riskLabel)
     }
 }
 

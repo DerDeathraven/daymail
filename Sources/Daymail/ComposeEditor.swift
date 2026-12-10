@@ -5,6 +5,7 @@ struct ComposeReplyRequest: Identifiable {
     let id = UUID()
     let messageID: String
     let accountID: String
+    let recipients: [String]
     let instruction: String
     let draftBody: String
     let turns: [ReplyTurn]
@@ -23,7 +24,8 @@ final class ComposeEditor: ObservableObject {
     @Published var draft: ComposeDraft {
         didSet {
             if draft.id != oldValue.id { openedWithAuthoredBody = draft.canReplaceReplyText }
-            if draft.id != oldValue.id || draft.accountID != oldValue.accountID || draft.inReplyToID != oldValue.inReplyToID {
+            if draft.id != oldValue.id || draft.accountID != oldValue.accountID || draft.inReplyToID != oldValue.inReplyToID
+                || draft.to != oldValue.to || draft.cc != oldValue.cc || draft.bcc != oldValue.bcc {
                 resetConversation()
             }
         }
@@ -46,7 +48,7 @@ final class ComposeEditor: ObservableObject {
     func beginReply(instruction: String) -> ComposeReplyRequest? {
         guard let messageID = draft.inReplyToID, pending == nil else { return nil }
         let request = ComposeReplyRequest(
-            messageID: messageID, accountID: draft.accountID,
+            messageID: messageID, accountID: draft.accountID, recipients: [draft.to, draft.cc, draft.bcc],
             instruction: instruction.trimmingCharacters(in: .whitespacesAndNewlines),
             draftBody: editableReply ?? "",
             turns: turns.suffix(8).map { ReplyTurn(instruction: $0.request.instruction, body: $0.body) },
@@ -61,7 +63,8 @@ final class ComposeEditor: ObservableObject {
     func requestReply(_ instruction: String, using client: MailClient) -> Task<Void, Never>? {
         requestReply(instruction) { request in
             try await client.suggestReply(to: request.messageID, accountID: request.accountID,
-                draftBody: request.draftBody, turns: request.turns, instruction: request.instruction)
+                draftBody: request.draftBody, turns: request.turns, instruction: request.instruction,
+                recipients: request.recipients)
         }
     }
 

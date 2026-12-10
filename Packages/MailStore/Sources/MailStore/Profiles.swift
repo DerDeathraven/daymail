@@ -31,6 +31,8 @@ public struct ProfileInteraction: Hashable, Sendable {
   public let date: Date
   public let subject, summary, thread: String
   public let sent: Bool
+  /// Present only on reply lookups, so the caller can verify the source's actual audience.
+  public let recipientHeader: Data?
 }
 
 public struct ProfileStatistics: Hashable, Sendable {
@@ -254,11 +256,6 @@ extension MessageStore {
                        authenticatedDomain: showAuth && sqlite3_column_type(row, i+5) != SQLITE_NULL ? string(row, i+5) : nil)
   }
 
-  public func profileParticipants(messageID: String) throws -> [ProfileParticipant] {
-    try db.query("SELECT \(Self.participantColumns) FROM profile_sources WHERE id=? ORDER BY address",
-                 [.text(messageID)]) { Self.participant($0) }
-  }
-
   public func nextProfileSummary(now: Date, cachedOnly: Bool) throws -> ProfileSummaryWork? {
     // Keep deferred jobs out of the ready queue so repeated offline or provider failures
     // do not make an idle worker walk thousands of future retry deadlines.
@@ -341,19 +338,30 @@ extension MessageStore {
     }
   }
 
-  public func contactProfile(account: UUID, address: String, messageID: String?, before: Date?,
+  public func contactProfile(account: UUID, address: String, messageID: String?,
                              limit: Int) throws -> StoredContactProfile? {
+    try contactProfile(account: account, address: address, messageID: messageID, limit: limit, replyTarget: nil)
+  }
+
+  public func earlierReplyInteractions(for target: IndexedMessage, address: String, limit: Int) throws -> [ProfileInteraction] {
+    guard let anchor = try message(target.id), anchor.location == target.location else { return [] }
+    return try contactProfile(account: anchor.location.account, address: address, messageID: anchor.id,
+                              limit: limit, replyTarget: anchor)?.history ?? []
+  }
+
+  private func contactProfile(account: UUID, address: String, messageID: String?, limit: Int,
+                              replyTarget: IndexedMessage?) throws -> StoredContactProfile? {
     let contact: [Cell] = [.text(account.uuidString), .text(address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())]
     var selected: ProfileParticipant?
     var selectedRecipient = false
     var logical = ""
-    var cutoff = before.map { Int64($0.timeIntervalSince1970) } ?? Int64.max
+    var cutoff = Int64.max
     if let id = messageID {
       let bind: [Cell] = [.text(id), .text(account.uuidString)]
       guard let anchor = try db.query("""
         SELECT stamp,coalesce('wire:'||wire_id,'local:'||id) FROM messages WHERE id=? AND account=?
         """, bind, map: { (sqlite3_column_int64($0, 0), string($0, 1)) }).first else { return nil }
-      cutoff = min(cutoff, anchor.0)
+      cutoff = anchor.0
       logical = anchor.1
       if let source = try db.query("""
         SELECT \(Self.participantColumns),sent FROM profile_sources WHERE id=? AND account=? AND address=?
@@ -409,15 +417,26 @@ extension MessageStore {
         }.first
       return StoredContactProfile(participant: person, history: [], statistics: stats)
     }
+    // Reply context supplements the current thread. Filter before LIMIT so a long thread
+    // cannot crowd out the most recent prior exchange from a different subject.
+    var scope = ""
+    var bindings = contact + [.number(cutoff), .text(messageID == nil ? "" : logical)]
+    if let replyTarget {
+      let held = replyTarget.isAnnoyanceHeld ? "=1" : "!=1"
+      scope = "AND m.thread!=? AND EXISTS(SELECT 1 FROM messages WHERE id=m.id AND (\(Self.annoyanceDispositionSQL))" + held + ")"
+      bindings.append(.text(replyTarget.thread))
+    }
     let history = try db.query("""
-      SELECT m.id,t.stamp,m.subject,t.summary,s.sent,m.thread FROM profile_turns t INDEXED BY profileHistory
+      SELECT m.id,t.stamp,m.subject,t.summary,s.sent,m.thread,\(replyTarget == nil ? "NULL" : "m.header")
+      FROM profile_turns t INDEXED BY profileHistory
       CROSS JOIN profile_sources s ON s.id=(SELECT id FROM profile_sources WHERE account=t.account AND address=t.address
         AND logical=t.logical AND kind='person' ORDER BY complete DESC,id LIMIT 1) AND s.address=t.address
       JOIN messages m ON m.id=s.id WHERE t.account=? AND t.address=? AND t.stamp<? AND t.summary IS NOT NULL
-        AND t.logical!=? ORDER BY t.stamp DESC,t.logical LIMIT ?
-      """, contact + [.number(cutoff), .text(messageID == nil ? "" : logical), .number(Int64(max(0,limit)))]) {
+        AND t.logical!=? \(scope) ORDER BY t.stamp DESC,t.logical LIMIT ?
+      """, bindings + [.number(Int64(max(0,limit)))]) {
         ProfileInteraction(messageID: string($0, 0), date: Self.profileDate($0, 1), subject: string($0, 2),
-                           summary: string($0, 3), thread: string($0, 5), sent: sqlite3_column_int($0, 4) != 0)
+                           summary: string($0, 3), thread: string($0, 5), sent: sqlite3_column_int($0, 4) != 0,
+                           recipientHeader: sqlite3_column_type($0, 6) == SQLITE_NULL ? nil : bytes($0, 6))
       }
     return StoredContactProfile(participant: person, history: history, statistics: nil)
   }

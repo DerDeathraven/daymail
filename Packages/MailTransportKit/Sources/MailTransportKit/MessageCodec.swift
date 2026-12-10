@@ -25,6 +25,30 @@ public enum MessageCodec {
         return record
     }
 
+    /// Resolve embedded resources from the original MIME, including messages cached by older clients.
+    /// The caller validates raster bytes before display. Content-ID matching is case sensitive.
+    public static func inlineImages(in record: RemoteMessage) -> [String: Data] {
+        // An HTML entity or CSS escape can also spell part of a CID reference.
+        guard let html = record.htmlBody,
+              html.range(of: "cid:", options: .caseInsensitive) != nil || html.contains("&#")
+                  || html.contains("&colon;") || html.contains("\\"),
+              let raw = record.raw,
+              raw.count <= maximumMessageBytes, let message = try? EMLParser.parse(raw) else { return [:] }
+        var images = [String: Data]()
+        var remaining = 16 * 1_024 * 1_024
+        // SwiftMail scopes cids to the outer message, excluding nested forwarded messages.
+        for part in message.cids {
+            guard images.count < 128, remaining > 0 else { break }
+            guard part.contentType.lowercased().hasPrefix("image/"),
+                  let id = part.contentId, !id.isEmpty, id.utf8.count <= 998, !id.containsControl,
+                  images[id] == nil, let bytes = part.decodedData(), !bytes.isEmpty,
+                  bytes.count <= remaining else { continue }
+            images[id] = bytes
+            remaining -= bytes.count
+        }
+        return images
+    }
+
     static func safeFileName(_ value: String) -> String {
         let leaf = value.replacingOccurrences(of: "\\", with: "/").split(separator: "/").last.map(String.init) ?? ""
         let cleaned = leaf.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespacesAndNewlines)

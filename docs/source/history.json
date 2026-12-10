@@ -482,7 +482,7 @@
       "body": [
         "The reader and composer now share a Profile tab. A new subject can show earlier exchanges with the same person, including mail sent from another client once its Sent copy syncs. A source preview keeps the current draft or mailbox selection in place.",
         "The background worker indexes existing mail in batches. It publishes daily company statistics and generates source-linked personal notes locally when the model and the Mac have capacity. The reader can display the results offline.",
-        "Synthetic tests covered a recruiter and a publication at the same domain, duplicate folder copies, separate accounts, source-message access, receiver authentication and daily rollover. A 15,000-message fixture verified indexed reads for history, signature details and the company snapshot. Mobile ports should retain per-account identity, source attribution and resumable background processing."
+        "Synthetic tests covered a recruiter and a publication at the same domain, duplicate folder copies, separate accounts, source-message access, receiver authentication and daily rollover. The installed model processed a recruiter’s invitation and the owner’s reply while omitting an unrelated quoted appointment. An unusable model response can fall back to a short attributed excerpt of the authored message. A 15,000-message fixture verified indexed reads for history, signature details and the company snapshot. Mobile ports should retain per-account identity, source attribution and resumable background processing."
       ],
       "files": [
         "Packages/MailStore/Tests/MailStoreTests/ProfileTests.swift",
@@ -503,6 +503,315 @@
         "docs/public-source.md",
         "docs/distribution.md",
         "scripts/release-notices.py",
+        "scripts/marketing/README.md"
+      ]
+    },
+    {
+      "id": "HIST-033",
+      "status": "2026-12-10",
+      "title": "Combine the reader sidebar and show saved Contacts details",
+      "body": [
+        "A requested conversation summary now opens at the top of the same sidebar as the contact’s earlier exchanges and the numbered message list. The first view shows up to three contact notes and five messages from the thread. Each list expands independently. Details opens the combined view in a narrow window.",
+        "Use Contacts lets the owner authorize an exact email lookup on the Mac. A single matching card can supply a name, job title and organization in both the reader and the composer. If several cards share the address, Daymail leaves the identity unresolved. Saved contact details stay out of the mail archive and AI requests.",
+        "Synthetic tests verified exact, ambiguous and denied Contacts lookups, cross-thread source links, expansion and collapse, and keyboard navigation. The macOS rendering suite passed. The release build includes the Contacts usage description and signed entitlement. Mobile implementations should preserve the short previews, local permission checks and separate attribution for contact details."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/PhonebookContextView.swift",
+        "Tests/DaymailBridgeTests/PhonebookTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-034",
+      "status": "2026-12-10",
+      "title": "Welcome new users and check newsletter browser setup",
+      "body": [
+        "Welcome offers an Apple Mail account import, manual account setup, local model setup and a check for newsletter preference pages. A user can skip setup and return to it later.",
+        "The browser check uses a local blank page. When setup needs attention, the user can read the cause, copy a repair prompt to their preferred assistant and check again. The prompt contains no private mail or sign-in data. Mobile ports should offer equivalent diagnostics for the browser and account providers available on the device.",
+        "Seventeen targeted Mac bridge tests passed. They exercised first launch, relaunch after dismissal, upgrade with existing accounts, Apple Mail connections, unsubscribe routing and diagnostics for a missing or stalled helper. Seven packaged Playwright worker tests passed, including a blank-page launch, missing or damaged automation resources, browser selection and a synthetic preference page.",
+        "All 31 native app tests passed on an Apple silicon Mac. Coverage included opening and cancelling the account editor, finishing and reopening Welcome, copying a repair prompt, and retrying after a simulated fix. Eleven synthetic Apple Mail adapter tests also passed.",
+        "The arm64 preview disk image passed its checksum and the mounted app passed its ad-hoc signature check. Launching the release executable with an empty temporary mail library selected Welcome and created no accounts. All seven worker tests passed from the mounted image using Google Chrome in Applications."
+      ],
+      "files": [
+        "Sources/Daymail/WelcomeGuide.swift",
+        "Sources/DaymailBridge/UnsubscribeBrowser.swift",
+        "scripts/unsubscribe/worker.test.mjs",
+        "Tests/DaymailBridgeTests/UnsubscribeReadinessTests.swift",
+        "Tests/DaymailBridgeTests/WelcomeTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
+        "Tests/DaymailUITests/DaymailUITests.swift"
+      ]
+    },
+    {
+      "id": "HIST-035",
+      "status": "2026-12-10",
+      "title": "Quiet the sync footer and skip repeat folder checks",
+      "body": [
+        "Automatic sync now leaves a single Mail Sync label in the sidebar. Get Mail shows a still “Checking mail…” label after 600 milliseconds. Sync issues take priority, and opening Mail Sync shows live progress and account details. Refreshing a mailbox retains the extra pages the user loaded. Connected-search feedback appears under the search controls.",
+        "Frequent inbox checks could repeatedly revisit the same secondary folders. A 90-second interval now spaces their automatic checks. Manual requests, unfinished header imports and targeted Sent refreshes keep priority. A Mac with no accounts skips scheduling mail checks. Repeated reports of the same account error no longer publish another state change.",
+        "All six focused bridge checks passed. In a synthetic account with four secondary folders, a quick check after catch-up requested one inventory, down from three. The inbox was checked on both passes. The bridge suite passed with seven opt-in tests skipped. All 31 native rendering tests passed, including checks for a quiet background footer, delayed manual feedback and a visible sync issue. The 170-point footer was inspected in light and dark appearances.",
+        "On mobile, keep automatic sync quiet, acknowledge a slow manual check and surface errors while keeping account details available. Preserve prompt inbox checks and let unfinished imports resume."
+      ],
+      "files": [
+        "Sources/Daymail/Workspace.swift",
+        "Sources/Daymail/Desk.swift",
+        "Sources/DaymailBridge/Synchronization.swift",
+        "Sources/DaymailBridge/Reading.swift",
+        "Tests/DaymailBridgeTests/SyncSchedulingTests.swift",
+        "Tests/DaymailBridgeTests/InboxListTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-036",
+      "status": "2026-12-10",
+      "title": "Prepare message and conversation summaries before the reader opens",
+      "body": [
+        "Incoming messages, newsletters and confirmed Sent copies now queue local summary work. The reader shows the individual email summary above its body and the thread recap above the contact history. Older synced mail fills in as the Mac has capacity.",
+        "Suggested replies and refinements can use the saved message summary, an applicable thread recap and earlier exchanges with the intended correspondent. The selected email and the owner’s current instructions take priority.",
+        "Synthetic tests cover arrival, a confirmed reply, archived mail after restart, duplicate folder copies, account isolation, changing recipients, replying to an older email and privacy filtering for external suggestions. The installed model summarized an interview invitation and the owner’s Friday reply. When the next email asked which day they had agreed on, the model used the saved recap to answer Friday and excluded an unrelated quoted appointment. On mobile, keep job state durable and honor background processing limits while making completed summaries available offline."
+      ],
+      "files": [
+        "Packages/MailStore/Tests/MailStoreTests/MailSummaryTests.swift",
+        "Tests/DaymailBridgeTests/MailSummaryWorkerTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/IntelligenceTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-037",
+      "status": "2026-12-10",
+      "title": "Show the newest email at the top of a conversation",
+      "body": [
+        "The reader and its numbered message list now start with the latest email. Scrolling down leads to earlier exchanges. Opening a search match or a citation still takes the reader directly to that message.",
+        "All 31 macOS rendering tests passed. A six-message fixture verified that keyboard shortcut 1 jumped to the newest email at the top and shortcut 6 reached the oldest at the bottom. The sidebar test checked the order before and after expanding the list.",
+        "Mobile readers should use the same newest-first order for messages and navigation, retain the selected message by ID and pass the original chronology to summaries and suggested replies."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-038",
+      "status": "2026-12-10",
+      "title": "Fold quoted replies when scrolling through a conversation",
+      "body": [
+        "A reply can carry several earlier emails that also appear farther down the conversation. Daymail folds recognizable quoted history on that card so readers can move directly from one reply to the next. Show quoted history reveals the full reply.",
+        "Eight plain-text tests passed. When conversion to text removed quote markers, Daymail matched the passage against the previous email’s complete saved preview using data already in the conversation list. The tests also checked that a postscript after quoted Outlook prose and a numerical comparison in an inline answer stayed visible.",
+        "A macOS test clicked Show quoted history and Hide quoted history in a synthetic interview thread. It verified that the reply stayed expanded after switching to Plain Text and back, and that opening the reply on its own showed the full body. Formatted rendering tests passed for Gmail, Apple Mail and Outlook replies, including answers placed between or after quotations.",
+        "Mobile readers should fold quotes only on messages with an older card, keep authored answers readable and let people reveal the full body of each reply independently."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/MailHTMLPresentation.swift",
+        "Sources/DaymailBridge/ConversationQuoteText.swift",
+        "Tests/DaymailBridgeTests/ConversationQuoteTextTests.swift",
+        "Tests/DaymailRenderingTests/MailHTMLTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-039",
+      "status": "2026-12-10",
+      "title": "Read the sender’s email design and follow links",
+      "body": [
+        "HTML email now opens in Original or the last visual style chosen on this Mac. Reader offers a reflowed layout. Plain Text applies to the current message. The earlier formatted view replaced links and images with text, which made newsletter buttons and image-only messages unusable.",
+        "The Mac reads embedded images from cached MIME and fetches website images when the owner chooses Show Images for that message. Web links open in the default browser. A warning message shows the destination first. Email-address links open an editable draft in the source account.",
+        "All 43 macOS rendering tests passed, including visible inline images in WebKit, mouse and keyboard links, the per-message Show Images button and destination confirmation. Four bridge tests passed for cached and retried conversation bodies, message-scoped image IDs and the sender-profile reader. Mobile ports should keep these behaviors on narrow screens and isolate images and link decisions by message."
+      ],
+      "files": [
+        "Sources/Daymail/MailHTMLPresentation.swift",
+        "Sources/Daymail/MailImageResources.swift",
+        "Sources/Daymail/SafeMailHTML.swift",
+        "Packages/MailTransportKit/Sources/MailTransportKit/MessageCodec.swift",
+        "Tests/DaymailRenderingTests/MailHTMLTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-040",
+      "status": "2026-12-10",
+      "title": "Scan a conversation one email at a time",
+      "body": [
+        "Each numbered thread entry now puts the sender below the Sent or Received marker, followed by up to two lines about that email. The same recap appears under the sender on the message itself. This lets readers find a particular question or answer as they move through the exchange.",
+        "Incoming mail and confirmed Sent copies receive automatic recaps in the background. Readers can use a cached excerpt while an individual recap is unavailable. The thread recap remains available as private context for suggested replies.",
+        "All 43 macOS rendering tests passed. A synthetic interview thread showed a different recap under the sender of each of six emails, including the owner’s confirmation and the recruiter’s reply. The list read these recaps from the conversation headers. Ten focused tests passed for background generation, previews and quoted mail.",
+        "On mobile, keep recaps tied to their source email, show the newest entry first, and make saved results readable offline. Opening the conversation should only read cached information for these previews."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/DaymailBridge/Reading.swift",
+        "Sources/DaymailBridge/MailSummaries.swift",
+        "Packages/MailStore/Sources/MailStore/MailSummaries.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-041",
+      "status": "2026-12-10",
+      "title": "Let email expand with the reading pane",
+      "body": [
+        "Enlarging the window now gives the subject, message details and body the additional horizontal space. The previous width limits left broad empty margins around messages on large displays.",
+        "All 45 macOS rendering tests passed. A synthetic email was opened in Original on its own and in Reader within a conversation. Resizing the same window from 520 to 1,320 to 1,640 points and back verified that the message took up the available width and its text rewrapped at the same font size.",
+        "Original retains widths set by the sender. Reader and Plain Text reflow at the current font size. Mobile readers should follow the available pane through rotation and split-screen resizing."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/MailHTMLPresentation.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-042",
+      "status": "2026-12-10",
+      "title": "Add immediate mail notifications and a floating reader",
+      "body": [
+        "Added a choice of alert timing and a mail service for after-Quit checks. Settings exposes permission and alert style, background service approval, account access and a synthetic test notification.",
+        "Clicking a notification opens the single email and its threat rating. The full conversation opens on request. On macOS 26.7.1, the floating panel appeared above a full-screen browser without taking focus or opening the mailbox. Three consecutive native cold launches opened only the preview and used See in Daymail to reach the exact email. Both light and dark render checks passed. Synthetic IMAP and linked Apple Mail tests covered arrivals, held messages, retries and restart. An isolated worker test verified the store lock is released on exit.",
+        "The ad-hoc preview was mounted and both app signatures were verified. The packaged mail service read macOS notification authorization under its own identity and skipped the synthetic alert when authorization was denied. The release checklist tracks visible banners on an authorized installation."
+      ],
+      "files": [
+        "Sources/Daymail/MailNotificationSettings.swift",
+        "Sources/Daymail/NotificationPreview.swift",
+        "Sources/DaymailBridge/MailAlerts.swift"
+      ]
+    },
+    {
+      "id": "HIST-043",
+      "status": "2026-12-10",
+      "title": "Keep the conversation sidebar steady while reading",
+      "body": [
+        "The numbered preview and the selected contact’s history now stay in place as readers move between emails. The position indicator follows the message being read. Previously, scrolling recentered the preview and used the newly visible email to load the profile, which shifted Last time you spoke.",
+        "In a six-email macOS fixture, scrolling moved the indicator from 1 of 6 to 3 of 6 and highlighted the third row. Screenshots and layout measurements confirmed that the same preview rows and correspondent stayed visible and the sidebar kept its height and scroll position. Keyboard jumps to the newest and oldest emails also kept the sidebar steady.",
+        "Mobile readers should retain the opened email and chosen correspondent while tracking the visible message. Expanding the list, moving keyboard focus past its visible rows and selecting another contact remain explicit actions."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-044",
+      "status": "2026-12-10",
+      "title": "Load notification preferences at startup",
+      "body": [
+        "The signed Mac app crashed at launch when it opened a named preferences suite matching its own bundle identifier. Daymail now reads its standard defaults. The mail service can still read the same settings by name, and fixture mailboxes retain separate suites.",
+        "Verified the release signature, opened the rebuilt app in the foreground and confirmed it acquired the mail library lock after the older copy quit."
+      ],
+      "files": [
+        "Sources/DaymailAlertSupport/MailAlertService.swift"
+      ]
+    },
+    {
+      "id": "HIST-045",
+      "status": "2026-12-10",
+      "title": "Speed up mailbox pages, connected search and the conversation reader",
+      "body": [
+        "The default mailbox page now reads distinct conversations in date order and loads their details together. Connected search looks up the returned UIDs by account, folder and UID validity. A synthetic mailbox with 40,000 messages in 20,000 conversations across two accounts needed five SQLite statements for its first 101 All Inboxes rows, down from 204. In seven warm runs the median local query with 4,000 connected-search UIDs fell from 7.29 seconds to 11 milliseconds. All 13 benchmark cases returned the same row IDs, counts and priority flags.",
+        "Daymail now decodes mailbox and conversation headers, plans sync batches and folds long quoted replies off the UI thread. The reader traverses its existing headers in reverse order. A refresh publishes a changed mailbox page in one update and skips publication for an identical page. Filing and sending update individual activity entries, keeping them in date order without sorting the full history again.",
+        "An optimized fixture with 100,000 ordered UIDs measured a median of 5.0 milliseconds to plan a fully cached sync batch, down from 15.4 milliseconds. This timing covers CPU work on the inventory. Checks with shuffled UIDs showed similar CPU time before and after the change. Mobile clients should keep this work outside the UI thread, preserve complete-inventory reconciliation, and discard outdated results when a user changes mailboxes or messages.",
+        "Native reader tests covered scrolling, keyboard jumps, quote toggles and replacing a message while its text was being prepared. In an 8,000-line reply fixture, a queued UI task previously waited 24 milliseconds during a quoted reply and 71 milliseconds during an unquoted message containing colons. After moving the scan to a background executor, the median wait in both cases was under 0.1 milliseconds. These timings measure UI scheduling during the scan.",
+        "The separate 100,200-message archive test passed. The first grouped inbox page took 21 milliseconds. Adding a sender rule matching the entire fixture took 16.4 seconds."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/Conversations.swift",
+        "Packages/MailStore/Sources/MailStore/Database.swift",
+        "Sources/DaymailBridge/Reading.swift",
+        "Sources/DaymailBridge/Synchronization.swift",
+        "Sources/DaymailBridge/MailClient.swift",
+        "Sources/Daymail/Workspace.swift",
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/PreviewContent.swift",
+        "Packages/MailStore/Tests/MailStoreTests/ConversationTests.swift",
+        "Tests/DaymailBridgeTests/InboxListTests.swift",
+        "Tests/DaymailBridgeTests/SyncSchedulingTests.swift",
+        "Tests/DaymailBridgeTests/ActivityTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-046",
+      "status": "2026-12-10",
+      "title": "Show each email’s AI summary in the conversation sidebar",
+      "body": [
+        "Readers could see an email’s opening lines under its sender and mistake them for an AI summary. The sidebar now shows one or two AI-written sentences about that email, or a status while the recap is unavailable. The original email stays in the main pane.",
+        "Incoming mail and confirmed Sent copies use the account’s AI mode for background recaps. A mobile client should preserve local redaction before any permitted external request, keep each recap tied to its source message and reuse saved results offline.",
+        "The installed on-device model summarized a synthetic recruiter email as “Maya invites Jordan to an engineering interview on Thursday or Friday.” Tests checked its length, topic and paraphrasing. Simulated API and Codex requests checked redaction and revoked permission.",
+        "All 47 native rendering tests passed. A six-email recruiter thread showed distinct recaps under incoming and outgoing senders alongside the original messages. Seven store tests covered work priority, older mail, Sent copies, draft handling and retries."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/DaymailBridge/MailSummaries.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-047",
+      "status": "2026-12-10",
+      "title": "Move the open thread’s missing summaries to the front of the queue",
+      "body": [
+        "Added an icon in the top toolbar for readers who want the current thread’s email summaries sooner. Daymail finishes the job in progress, then takes that thread’s eligible recaps ahead of routine work. Emails with saved recaps are already ready to read.",
+        "Keep the priority request with the emails selected at the time of the click, even when the reader opens another thread. A mobile client should preserve this behavior, retry delays and the sending or receiving account’s AI settings.",
+        "All 45 mail store tests passed. A synthetic archive upgrade and restart preserved priority for 11 missing summaries. The checks also covered competing requests, repeated clicks, saved recaps, retry delays and a new arrival in a previously prioritized thread.",
+        "All 48 native rendering tests passed. A toolbar click promoted both the received email and its sent reply. After switching to Ask Mail, the button disappeared and those same two emails remained at the front of the queue."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/DaymailBridge/AnalysisQueue.swift",
+        "Packages/MailStore/Sources/MailStore/MailSummaries.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-048",
+      "status": "2026-12-10",
+      "title": "Show summary progress beside the conversation",
+      "body": [
+        "The toolbar’s brief checkmark confirmed a priority request but left readers wondering when their summaries would arrive. The priority icon now sits in the right-hand summary section. In a narrow window, the icon and progress also appear beside Details, so the reader can follow a priority request with the popover closed. A spinner accompanies priority work in the queue and per-email summaries in progress. Readers can see how many summaries are ready, how many priority summaries are ahead of their thread, and when all of their summaries are ready.",
+        "A mobile reader should count eligible emails across the whole thread, including entries beyond the preview. Keep the priority request with its thread across navigation and distinguish a waiting model, a pause and a scheduled retry from active inference.",
+        "All 46 mail store tests passed, including a check that queue position counts only runnable priority summaries. Five bridge tests passed with synthetic mail, including a thread switch during generation and an email arriving after a priority request.",
+        "Focused native reader tests clicked the priority icon in a two-email recruiter thread and checked the displayed queue position, in-progress count and completion. Separate checks rendered a single email and followed the current message while scrolling through a conversation."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/DaymailBridge/AnalysisQueue.swift",
+        "Sources/DaymailBridge/MailSummaries.swift",
+        "Packages/MailStore/Sources/MailStore/MailSummaries.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
+        "Packages/MailStore/Tests/MailStoreTests/MailSummaryTests.swift",
+        "Tests/DaymailBridgeTests/MailSummaryWorkerTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-049",
+      "status": "2026-12-10",
+      "title": "Recover a Codex reply when thread redaction fails",
+      "body": [
+        "A long thread or a saved note could cause the on-device model to return the wrong number of anonymized excerpts and block a reply. Reply redaction now requests one short sentence per source, including saved notes. If validation rejects a request with several sources, Daymail retries locally with just the selected email as evidence. Both attempts include the same account guidance, draft, prior reply turns and latest instruction.",
+        "A recovered preview explains why the other sources were omitted. Its citations must identify the selected email. A second privacy failure ends the request before dispatch. A mobile client should preserve those checks and the disclosure. This change applies to Codex reply composition. Triage continues to use its existing instructions, fingerprint and classification rules.",
+        "The earlier pipeline failed before contacting Codex when local redaction returned truncated JSON. A separate reproduction with a cached message summary left an excerpt placeholder in the output, which the privacy check rejected.",
+        "Added a fixed English and German hiring vocabulary to locally anonymized evidence for Codex replies. Preserving ordinary words about an application, position or cost gives the model enough context to address a hiring question.",
+        "The synthetic suite passed 53 tests, including the reply recovery regressions, three prompt fingerprint checks and ten archive tests. A vocabulary test checked mail and saved notes, owner guidance, draft fields, other provider modes and other tasks. Only evidence sent for a Codex reply received the extra vocabulary. Three opt-in model tests were skipped."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/IntelligenceTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-050",
+      "status": "2026-12-10",
+      "title": "Confirm the public macOS preview and expand the screenshot gallery",
+      "body": [
+        "GitHub served daymail-preview-3-1 as its latest Daymail release when preparing the next build. The stable Daymail.dmg download returned HTTP 200 without a GitHub login. The release channel keeps the preview label visible while Apple signing and notarization are pending.",
+        "The gallery now has six WebP images generated from fictional mail. The Annoyance List, unsubscribe and contact-history examples join the warning, conversation and suggested-reply views. The conversation, contact history and reply follow the same print job so readers can see how an earlier exchange informs a draft. Mobile clients should use synthetic mail in store images and follow their platform’s signing requirements."
+      ],
+      "files": [
+        "docs/distribution.md",
         "scripts/marketing/README.md"
       ]
     }

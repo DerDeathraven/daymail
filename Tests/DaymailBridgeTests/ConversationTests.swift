@@ -101,6 +101,98 @@ func linkedMailboxOpensTheMatchedMessageAndLoadsAnotherTurnWithoutChangingSelect
 }
 
 @MainActor @Test
+func readerHeadersShowSavedNotesAndPublishToTheVisibleCopyWithoutLoadingItsBody() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let client = MailClient(directory: directory)
+    client.environment.schedulesBackgroundWork = false
+    try await client.perform(.start)
+    let account = AccountSettings()
+    try await client.storeAccount(account)
+    let uuid = try #require(UUID(uuidString: account.id))
+    func add(_ uid: UInt32, folder: String, reply: Bool, cached: Bool) async throws -> String {
+        let wire = reply ? "<answer@example.test>" : "<question@example.test>"
+        let message = RemoteMessage(uid: uid, subject: "Interview", sender: "maya@example.test",
+            date: Date(timeIntervalSince1970: Double(uid)), messageID: wire,
+            references: reply ? ["<question@example.test>"] : [], text: cached ? "Synthetic content" : "")
+        return try await client.cache(message, in: MailLocation(uuid, folder, 1, uid), body: cached, historical: false)
+    }
+    let question = try await add(1, folder: "INBOX", reply: false, cached: true)
+    let firstJob = try #require(try await client.repository.nextMailSummary(now: .now, cachedOnly: true))
+    #expect(try await client.repository.finishMailSummary(firstJob, summary: "Maya asked about Friday."))
+    let visibleCopy = try await add(2, folder: "INBOX", reply: true, cached: false)
+    let cachedCopy = try await add(3, folder: "Archive", reply: true, cached: true)
+    try await client.perform(.open(question))
+    #expect(client.state.conversation.map(\.id) == [question, visibleCopy])
+    #expect(client.state.conversation.map(\.savedMessageSummary) == ["Maya asked about Friday.", nil])
+    let job = try #require(try await client.repository.nextMailSummary(now: .now, cachedOnly: true))
+    guard case .message(let turn) = job else { Issue.record("Expected a message job"); return }
+    #expect(turn.message.id == cachedCopy)
+    let note = "Maya confirmed the time."
+    #expect(try await client.repository.finishMailSummary(job, summary: note))
+    client.publishMessageSummary(note, for: turn.message)
+    #expect(client.state.conversation.last?.savedMessageSummary == note)
+    try await client.perform(.open(question))
+    #expect(client.state.conversation.map(\.savedMessageSummary) == ["Maya asked about Friday.", note])
+    #expect(client.state.conversation.allSatisfy { $0.body.isEmpty })
+    #expect(try await client.repository.body(visibleCopy) == nil)
+    #expect(client.transports.isEmpty)
+    var changed = account
+    changed.summaryBasePrompt = "Focus on agreed dates."
+    try await client.storeAccount(changed)
+    #expect(client.state.conversation.allSatisfy { $0.savedMessageSummary == nil })
+    #expect(client.state.selected?.savedMessageSummary == nil)
+}
+
+@MainActor @Test
+func cachedInlineImagesFollowTheirMessageAcrossReaderAndProfile() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let client = MailClient(directory: directory)
+    client.environment = FixtureCredentials().environment()
+    try await client.perform(.start)
+    let account = AccountSettings()
+    try await client.storeAccount(account)
+    let uuid = try #require(UUID(uuidString: account.id))
+
+    // Both messages advertise the same Content-ID. The cache stores only the original MIME bytes.
+    func store(_ uid: UInt32, references: [String]) async throws -> String {
+        let body = """
+        From: sender@example.org
+        Message-ID: <\(uid)@example.org>
+        Subject: Notebook
+        MIME-Version: 1.0
+        Content-Type: multipart/related; boundary=resource
+
+        --resource
+        Content-Type: text/html
+
+        <p>Turn \(uid)</p><img src="cid:logo@example.org">
+        --resource
+        Content-Type: image/png
+        Content-ID: <logo@example.org>
+        Content-Transfer-Encoding: base64
+
+        \(Data([UInt8(uid)]).base64EncodedString())
+        --resource--
+        """
+        var message = try MessageCodec.parse(Data(body.replacingOccurrences(of: "\n", with: "\r\n").utf8), uid: uid)
+        message.references = references
+        return try await client.cache(message, in: MailLocation(uuid, "INBOX", 1, uid), body: true, historical: true)
+    }
+
+    let first = try await store(1, references: [])
+    let second = try await store(2, references: ["<1@example.org>"])
+    try await client.perform(.open(second))
+    #expect(client.state.selected?.inlineImages == ["logo@example.org": Data([2])])
+    let card = try await client.conversationMessage(first, anchorID: second)
+    #expect(card.inlineImages == ["logo@example.org": Data([1])])
+    let profile = try await client.profileSource(accountID: account.id, id: first)
+    #expect(profile.inlineImages == card.inlineImages)
+    #expect(client.state.selected?.id == second)
+}
+
+@MainActor @Test
 func unavailableAnchorStillOpensItsCachedConversationAndCanBeRetried() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

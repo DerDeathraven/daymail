@@ -15,6 +15,28 @@ t.package_product_dependencies << dep
 bf = p.new(Xcodeproj::Project::Object::PBXBuildFile)
 bf.product_ref = dep
 t.frameworks_build_phase.files << bf
+def link_package_product(project, target, name)
+  dependency = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+  dependency.product_name = name
+  target.package_product_dependencies << dependency
+  link = project.new(Xcodeproj::Project::Object::PBXBuildFile)
+  link.product_ref = dependency
+  target.frameworks_build_phase.files << link
+end
+link_package_product(p, t, 'DaymailAlertSupport')
+service = p.new_target(:application, 'DaymailMailService', :osx, '26.0')
+service_group = p.main_group.new_group('Mail Service', 'Sources/DaymailMailService')
+Dir['Sources/DaymailMailService/*.swift'].sort.each { |path| service.add_file_references([service_group.new_file(File.basename(path))]) }
+# Both processes host the same protected, single-message reader.
+preview_sources = %w[NotificationPreview.swift PreviewContent.swift SafeMailHTML.swift
+                     MailHTMLPresentation.swift MailPresentationCSS.swift MailImageResources.swift]
+service.add_file_references(g.files.select { |file| preview_sources.include?(file.path) })
+%w[DaymailBridge DaymailAlertSupport].each { |name| link_package_product(p, service, name) }
+t.add_dependency(service)
+embed = t.new_copy_files_build_phase('Embed Mail Service')
+embed.dst_subfolder_spec = '1'
+embed.dst_path = 'Contents/Library/LoginItems'
+embed.add_file_reference(service.product_reference)
 browser = t.new_shell_script_build_phase('Package newsletter browser')
 browser.input_paths = %w[package-unsubscribe-browser.sh unsubscribe/worker.mjs unsubscribe/public-proxy.mjs unsubscribe/decision.schema.json].map { |file| "$(SRCROOT)/scripts/#{file}" }
 browser.output_paths = ['$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/NewsletterBrowser/ready']
@@ -22,10 +44,18 @@ browser.shell_script = '"$SRCROOT/scripts/package-unsubscribe-browser.sh" "$TARG
 t.build_configurations.each do |c|
   c.build_settings.merge!({'INFOPLIST_FILE'=>'Daymail-Info.plist','GENERATE_INFOPLIST_FILE'=>'NO',
     'PRODUCT_BUNDLE_IDENTIFIER'=>'local.daymail.client','SWIFT_VERSION'=>'6.0','CODE_SIGN_IDENTITY'=>'-',
-    'MARKETING_VERSION'=>'0.7.0','CURRENT_PROJECT_VERSION'=>'13','ENABLE_HARDENED_RUNTIME'=>'YES',
+    'MARKETING_VERSION'=>'0.8.0','CURRENT_PROJECT_VERSION'=>'14','ENABLE_HARDENED_RUNTIME'=>'YES',
     'CODE_SIGN_ENTITLEMENTS'=>'Daymail.entitlements',
     'LD_RUNPATH_SEARCH_PATHS'=>'$(inherited) @executable_path/../Frameworks'})
   c.build_settings['CODE_SIGN_INJECT_BASE_ENTITLEMENTS'] = 'NO' if c.name == 'Release'
+end
+service.build_configurations.each do |c|
+  c.build_settings.merge!(t.build_configurations.find { |config| config.name == c.name }.build_settings.slice(
+    'MARKETING_VERSION', 'CURRENT_PROJECT_VERSION', 'CODE_SIGN_IDENTITY', 'ENABLE_HARDENED_RUNTIME',
+    'CODE_SIGN_INJECT_BASE_ENTITLEMENTS', 'SWIFT_VERSION', 'LD_RUNPATH_SEARCH_PATHS'))
+  c.build_settings.merge!({'INFOPLIST_FILE'=>'DaymailMailService-Info.plist', 'GENERATE_INFOPLIST_FILE'=>'NO',
+    'PRODUCT_BUNDLE_IDENTIFIER'=>'local.daymail.client.mailservice', 'SKIP_INSTALL'=>'YES',
+    'CODE_SIGN_ENTITLEMENTS'=>'DaymailMailService.entitlements'})
 end
 ui = p.new_target(:ui_test_bundle, 'DaymailUITests', :osx, '26.0')
 ui.add_dependency(t)
@@ -50,6 +80,7 @@ render.package_product_dependencies << render_bridge
 link_bridge = p.new(Xcodeproj::Project::Object::PBXBuildFile)
 link_bridge.product_ref = render_bridge
 render.frameworks_build_phase.files << link_bridge
+link_package_product(p, render, 'DaymailAlertSupport')
 render.build_configurations.each do |config|
   config.build_settings.merge!({
     'GENERATE_INFOPLIST_FILE' => 'YES',

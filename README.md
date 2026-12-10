@@ -10,13 +10,13 @@ A native macOS mail client for accounts already signed into Apple Mail and accou
 
 Daymail requires an Apple silicon Mac running macOS 26 or later. Download `Daymail.dmg` and its SHA-256 checksum from the [latest release](https://github.com/DerDeathraven/daymail/releases/latest). Releases labeled **Preview** have no Apple notarization. macOS may block them on first open. If a release is still building, you can build from source using the steps below.
 
-## Open Daymail
+## Set up Daymail
 
-Build on an Apple silicon Mac with macOS 26 or later. This checkout was built using Xcode 27.2, Swift 6.4, and Xcode’s Metal compiler component.
+Drag Daymail from the disk image to Applications and open it. Welcome lets you connect mail and check which features are ready on your Mac.
 
-1. Open `Daymail.xcodeproj`, select **Daymail** and **My Mac**, and run it. From Terminal, `scripts/build.sh` creates `build/Build/Products/Release/Daymail.app`.
-2. Select **Use Apple Mail Accounts…**, allow Daymail to control Mail when macOS asks, and click **Connect** beside each account you want. If an account has aliases, choose its sending address. Daymail uses Apple Mail’s existing sign-in, including accounts that use OAuth. If an account is missing, enable Mail for it in System Settings → Internet Accounts and refresh the picker. You can manage the permission in System Settings → Privacy & Security → Automation. [Apple’s account guide](https://support.apple.com/guide/mail/mail35803/mac) · [Automation settings](https://support.apple.com/guide/mac-help/mchl07817563/mac)
-3. In **Settings → Intelligence**, select **Download Local Model** (about 2.3 GB). Once it shows “Ready on this Mac,” local inference works offline.
+1. Select **Choose Apple Mail Accounts…**, allow Daymail to control Mail when macOS asks, and click **Connect** beside each account you want. If an account has aliases, choose its sending address. Daymail uses Apple Mail’s existing sign-in, including accounts that use OAuth. If an account is missing, enable Mail for it in System Settings → Internet Accounts and refresh the picker. You can manage the permission in System Settings → Privacy & Security → Automation. For a direct IMAP/SMTP connection, choose **Add IMAP Account…**. [Apple’s account guide](https://support.apple.com/guide/mail/mail35803/mac) · [Automation settings](https://support.apple.com/guide/mac-help/mchl07817563/mac)
+2. Select **Check My Setup**. Daymail opens a blank page locally to test the newsletter browser and checks whether Codex can automate website steps. If a check fails, follow the suggested fix or choose **Copy Repair Prompt** and paste it into your preferred assistant. Select **Check Again** after the fix. Email and verified one-click unsubscribe can work without a browser.
+3. For on-device triage, summaries and mailbox questions, select **Download Local Model** (about 2.3 GB). Once it shows “Ready on this Mac,” local inference works offline. Return to the guide from **Help → Welcome to Daymail…** at any time or choose **Open Setup Guide…** in an empty mailbox.
 4. Choose **Local only**, **Local + OpenAI API**, or **Local + Codex CLI** per account. The API option uses a key from Settings and starts with a $10 monthly budget. Codex uses the allowance of the ChatGPT account signed into the CLI on this Mac. Check the connection under **Settings → Intelligence**. To sign in, run `codex login` and choose ChatGPT. [Codex authentication](https://learn.chatgpt.com/docs/auth)
 5. To file recurring mail automatically, open a message, choose **Create rule**, check the exact sender and subject, choose a folder, and approve the rule. Enable **Allow automatic filing for this account** in account settings. Daymail checks each new match locally and keeps uncertain, risky or actionable messages in the inbox. Activity records moves and offers Undo when it can verify the destination.
 
@@ -30,11 +30,17 @@ To connect independently, choose **Add IMAP Account…** and enter the provider�
 
 In **Settings → General → Edit** beside an account, use **AI context for this account** to set separate **Summary base prompt** and **Reply base prompt** fields. Describe the project, useful terminology, and your preferred focus, tone or language (up to 4,000 characters each). Empty fields use the defaults. New summaries use that account’s summary context. Both prompts also provide business background for spam and scam checks. Changing them makes older mail eligible for background rechecks while preserving your corrections. Prompts stay on this Mac. Hybrid requests privacy-filter context, which may remove names and details.
 
-In a reply, click **Suggest Reply** to open the conversation beside your draft. Ask for changes, then choose **Insert Reply** or **Replace Reply** when a version is ready. You can undo that edit. Your signature and the folded **Original message** are included when you send. Hiding the panel keeps the conversation available until you close the draft or change the sending account.
+In a reply, click **Suggest Reply** to open the conversation beside your draft. Suggestions and revisions use the selected email and its earlier thread messages. When available, they also use the saved message summary and a conversation recap that applies to the selected email. A one-to-one reply can draw on up to three earlier exchanges with that person on other subjects in the same account.
+
+Ask for changes, then choose **Insert Reply** or **Replace Reply** when a version is ready. You can undo that edit. Your signature and the folded **Original message** are included when you send. Hiding the panel preserves your suggestions. Changing the sending account or recipients clears suggestions prepared for the previous audience.
 
 With **Local + Codex CLI**, each suggestion and revision is written by Codex. The local model anonymizes the source thread, current draft, revision history and reply guidance first. Sender and link domains stay on the Mac for these requests. If anonymization fails, Daymail keeps your draft and shows the reason. **Settings → Privacy** shows the sanitized input Daymail gave Codex. Mailbox questions spanning accounts use remote inference only when every source account selects the same provider.
 
-Settings also controls launch at login and actionable-mail notifications. The app can continue running with its window closed. Keep the Mac awake and signed in for continuous processing.
+Under **Settings → General → Background mail**, turn on **Mail notifications** and choose **All new inbox mail** or **Important or actionable only**. All new inbox mail alerts as headers arrive, including while analysis is pending. **Send Test Notification** lets you try the whole interaction. macOS lists the sender as **Daymail Mail Service**.
+
+Click an alert to see the sender, subject, threat rating and email in a small floating reader. It stays above the active app, including in full screen. Choose **See in Daymail** to open the full conversation at that email.
+
+Turn on **Keep checking after Quit** to receive incoming-mail alerts after the main app exits. Allow the service under **System Settings → General → Login Items & Extensions** if prompted. **Check Account Access** checks the service’s access to your linked accounts. Closing the window keeps the full app running. Keep the Mac awake and signed in for continuous checking. **Launch Daymail at login** controls the main app separately.
 
 ## Data
 
@@ -52,19 +58,33 @@ If a connected mailbox search finds messages whose headers are still missing, Da
 
 ## Read a conversation
 
-Open a mailbox row to see its sent and received messages together. Daymail opens at the newest message that matches your current folder, filter or search. The stack runs oldest first. Click a number in the map on the right to jump to that message. In a narrow window, click **Message 2 of 4** (or the current position) to open the map.
+Open a mailbox row to see its sent and received messages together. The newest email is at the top of the conversation. Scroll down for earlier emails. Daymail opens at the newest message matching your current folder, filter or search.
+
+When a reply quotes earlier mail, Daymail folds recognizable quoted history so you can scroll straight to the next message. Choose **Show quoted history** on a reply to read its full body. The oldest message in the conversation is shown in full.
+
+Under **This conversation**, each numbered entry shows who wrote the email and a one- or two-sentence AI summary of what they said. For example, a recruiter’s invitation might read “Asked whether Thursday morning works for an interview and requested a portfolio.” Click the entry to read the email. Message 1 is the newest. The list starts with up to five messages around the email you opened. Its rows stay in place as you scroll. The position indicator tracks the email you’re reading, even beyond those five. Choose **Expand to see more** for additional rows, or use the arrow keys to move through the numbered list. In a narrow window, open **Details** for the same list and contact history.
+
+Daymail prepares these summaries in the background as incoming email and confirmed Sent copies sync. For an email with no replies, look under **Email summary** in the sidebar. Install the local model in **Settings → Intelligence** to start generating recaps. Daymail uses it first in every account mode. In **Local + OpenAI API** or **Local + Codex CLI** mode, an uncertain result can go to that provider after local redaction. The sidebar shows whether a recap is pending or unavailable. Saved summaries are available offline.
+
+To read a thread’s missing summaries sooner, click the icon at the upper right of **This conversation** or **Email summary**. In a narrow window, the icon sits beside **Details**, where you can follow a priority request even with the panel closed. For example, **2 of 6 ready · Up next** means two emails already have summaries and this thread’s next summary is first in the priority queue. **3 ahead** means three priority summaries are ahead of it. **Summarizing…** means Daymail is working on this thread. A checkmark appears when all its summaries are ready. You can open another conversation while you wait.
 
 Blue outgoing arrows mark **Sent** and purple incoming arrows mark **Received**. Each message has its own reply controls, safety verdict and attachments. Browsing the conversation preserves unread flags. Daymail matches reply headers within each account and counts a message copied to multiple folders once. Emails that only share a subject stay separate.
 
 ## Open a sender’s profile
 
-Choose **Profile** beside the conversation map, or open it in a draft after entering a recipient. A personal profile shows earlier exchanges with that address in the sending or receiving account, across subjects. Each note opens its source message. Daymail prepares the notes on this Mac as incoming mail and confirmed Sent copies sync. Older mail fills in as the local model has capacity.
+The reader shows the correspondent alongside the message. In a draft, enter a recipient to see their profile. For a person, **Last time you spoke** shows the latest available exchange with the contact selected for the email you opened. Scrolling through the thread keeps that history in place. If the email has several correspondents, use the contact picker to switch profiles. Up to two earlier notes follow, including exchanges on other subjects in the same account. Choose **Expand to see more** for older notes or **View message** to read the source. Daymail prepares these notes on this Mac as incoming mail and confirmed Sent copies sync.
 
-For newsletters and automated company mail, Profile shows a dated snapshot of distinct received messages in synced mail. Counts refresh daily while Daymail is running and catch up when it next runs. **Sender domain authenticated** means the account’s trusted receiving service reported a DMARC pass for the displayed message’s From domain.
+To see details you saved for a correspondent, click **Use Contacts** in the sidebar and grant Daymail access when macOS asks. Daymail looks up their exact email address in Contacts on this Mac. A matching card can show their name, job title and organization under **From Contacts**. Those details appear only in the profile.
+
+For newsletters and automated company mail, Profile shows a dated snapshot of distinct received messages in synced mail. Counts refresh daily while Daymail is running and catch up when it next runs. **Sender domain authenticated** means the account’s trusted receiving service reported a DMARC pass for the opened email’s From domain.
 
 ## Read formatted mail
 
-Open a newsletter or receipt marked **Safe** to read its HTML in **Formatted** view. The body fits the width of the reading pane. Use **Plain text** above the body to switch for that message. Messages awaiting a verdict or carrying a warning start in plain text.
+HTML messages open in **Original**, which keeps the sender’s layout, colors, buttons, and images. Choose **Reader** for Daymail’s typography and a layout that reflows in a narrow pane. Daymail remembers your last choice of Original or Reader across launches. **Plain Text** applies to the message you’re reading.
+
+Images included in the email appear offline. If the sender hosts images on a website, click **Show Images** to load them for the open message. This can tell the sender you opened their email.
+
+Click a web link or linked image to open it in your default browser. In mail marked **Suspicious**, **Suspected spam**, or **Obvious scam**, Daymail shows the destination for confirmation first. An email-address link opens an editable draft in the message’s account.
 
 ## Read a triage warning
 
@@ -88,7 +108,7 @@ Open a newsletter and click **Unsubscribe**. Daymail immediately filters mail fr
 
 Daymail sends the list’s unsubscribe email, submits a verified one-click request, or opens the publisher’s preference center in a private Playwright browser. Website steps use your signed-in Codex CLI, including on Local Only accounts. The CLI receives control types and identifiers. The browser keeps the actual links, form values and receiving address on your Mac and submits them to the publisher when needed. Daymail selects all clearly labeled marketing options for removal and preserves receipts and account notices.
 
-Open **Annoyance List → Manage Senders…** to see progress. **Unsubscribe requested** means the request was submitted. **Unsubscribed** means Daymail found a publisher confirmation or verified the saved preferences. If the site requires a login or CAPTCHA, choose **Finish in browser** when convenient. Removing a local rule restores normal inbox routing. Resubscribing is a separate action with the publisher.
+Open **Annoyance List → Manage Senders…** to see progress. **Unsubscribe requested** means the request was submitted. **Unsubscribed** means Daymail found a publisher confirmation or verified the saved preferences. If the site requires a login or CAPTCHA, choose **Finish in browser** when convenient. If the browser fails to open, choose **Check browser setup…** beside the request. Removing a local rule restores normal inbox routing. Resubscribing is a separate action with the publisher.
 
 Open a message and choose **Add to Annoyance List…**. Choose the sender address to match just that mailbox, or **Company domain** to include other addresses at that domain and its subdomains. For example, enter `shop.example` to cover both `offers.shop.example` and `orders.shop.example`. The rule applies to incoming mail across your Daymail accounts, including messages already in your inbox.
 
@@ -103,6 +123,8 @@ With the model installed, Daymail gives new mail and explicit retries priority a
 **Settings → Intelligence** shows the current prompt version and archive status. In a message, choose **Show details** to see which version assessed it. Hover over the short version to see the full fingerprint. A prompt change queues older assessments for another pass, including mail assessed before version tracking. Daymail keeps the previous verdict while waiting and preserves your corrections.
 
 ## Development
+
+To build from source, open `Daymail.xcodeproj`, select **Daymail** and **My Mac**, and run it. From Terminal, `scripts/build.sh` creates `build/Build/Products/Release/Daymail.app`. This checkout was built using Xcode 27.2, Swift 6.4, and Xcode’s Metal compiler component.
 
 The Xcode app depends on the DaymailBridge package in the project root. Packages under `Packages/` own persistence, mail transport and intelligence. The [offline handbook](docs/index.html) records capabilities, decisions, history, release checks and porting contracts. The [release guide](docs/distribution.md) covers packaging, signing and the website download. The [source publication guide](docs/public-source.md) describes the reviewed export. See [AGENTS.md](AGENTS.md) before changing behavior. Rebuild the handbook with `python3 scripts/docs.py` and check for stale pages with `python3 scripts/docs.py --check`.
 

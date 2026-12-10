@@ -108,12 +108,21 @@ public struct MessageItem: Identifiable, Hashable, Codable, Sendable {
     public var recipients = ""
     public var cc = ""
     public var bccRecipients: String?
-    public var authenticatedSenderDomain: String?
-    var domainAuthenticationService: String?
     public var subject = ""
     public var snippet = ""
     public var body = ""
     public var htmlBody: String?
+    // Older serialized reader items have no inline resource map.
+    private var contentIDImages: [String: Data]?
+    public var inlineImages: [String: Data] {
+        get { contentIDImages ?? [:] }
+        set { contentIDImages = newValue.isEmpty ? nil : newValue }
+    }
+    public var savedMessageSummary: String?
+    var logicalSummaryKey: String?
+    public var savedConversationSummary: String?
+    public var conversationSummaryUpdating: Bool?
+    public var loadedSummaryRevision: Int?
     public var bodyLoadError: String?
     var bodyIssue: String?
     private var hasUnsubscribeAction: Bool?
@@ -304,12 +313,41 @@ public struct AccountSyncStatus: Sendable {
     }
 }
 
+public struct ThreadSummaryProgress: Equatable, Sendable {
+    public enum Phase: Equatable, Sendable {
+        case queued(ahead: Int?), generating, complete, waitingForModel, retry(Date), paused
+    }
+
+    public let conversationID: String
+    public let completed: Int
+    public let total: Int
+    public let promoted: Int
+    public var prioritized: Bool { promoted > 0 }
+    public var hasUnprioritized: Bool { promoted < total - completed }
+    public let phase: Phase
+
+    public init(conversationID: String, completed: Int, total: Int, promoted: Int, phase: Phase) {
+        self.conversationID = conversationID
+        self.completed = completed
+        self.total = total
+        self.promoted = promoted
+        self.phase = phase
+    }
+}
+
 public struct ClientState: Sendable {
+    public var shouldShowWelcome = false
     public var profileRevision = 0
+    public var mailSummaryRevision = 0
     public var accounts: [AccountMailbox] = []
     public var appleMailAccounts: [AppleMailAccountChoice] = []
     public var messages: [MessageItem] = []
-    public var selected: MessageItem?
+    public var selected: MessageItem? {
+        didSet {
+            if selected?.conversationID != threadSummaryProgress?.conversationID { threadSummaryProgress = nil }
+        }
+    }
+    public var threadSummaryProgress: ThreadSummaryProgress?
     public var conversation: [MessageItem] = []
     public var hasMore = false
     public var connectedSearchNote: String?
@@ -330,20 +368,23 @@ public struct ClientState: Sendable {
     public var spending = 0.0
     public var hasAPIKey = false
     public var codexStatus = "Checking Codex CLI…"
+    public var codexReady: Bool?
     public var cloudModel = "gpt-6.2-sol"
     public var modelStatus = "Checking model availability…"
     public var modelInstalled = false
+    public var isInstallingModel = false
     public var analysisPromptVersion = ""
     public var archiveAnalysisStatus = "Waiting to check available capacity."
     public var status = ""
     public var busy = false
     public var syncProgress: String?
+    public var syncFailure: String?
     public var accountSync: [String: AccountSyncStatus] = [:]
     public init() {}
 }
 
 public enum ClientAction: Sendable {
-    case start, synchronize, searchServer
+    case start, dismissWelcome, synchronize, searchServer
     case discoverAppleMailAccounts
     case connectAppleMailAccount(id: String, address: String)
     case list(MailScope, query: String, more: Bool, risk: TriageBand? = nil, sort: MailListSort = .newest), open(String)
@@ -351,7 +392,7 @@ public enum ClientAction: Sendable {
     case editServerDraft(String)
     case saveDraft(ComposeDraft), discardDraft(String), send(ComposeDraft)
     case read(String, Bool), flag(String, Bool), move(String, folder: String)
-    case retryAnalysis(String), returnToDraft(String)
+    case retryAnalysis(String), prioritizeThreadSummaries(String), returnToDraft(String)
     case correct(String, attention: Bool, review: Bool)
     case reviewPrediction(String, correct: Bool, missedUrgent: Bool)
     case summarize(String), ask(String, accountID: String?, continuing: [String] = [])

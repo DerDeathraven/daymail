@@ -31,10 +31,13 @@
       "title": "Limit what can cross the cloud boundary",
       "body": [
         "Context helps detect impersonation, so public sender and link domains may accompany redacted text. A fail-closed sanitizer, structured adapter, budget reservation and exact local receipts make that choice inspectable. Local-only accounts override hybrid settings for mixed-account retrieval.",
-        "A reply suggestion needs the meaning of the correspondence and the owner's instructions. Omit identifying sender and link domains from Codex reply requests. Verify every contributing account permits the same external provider immediately before dispatch. Store what Daymail handed the provider and distinguish API spending from Codex subscription usage."
+        "A reply suggestion needs the meaning of the correspondence and the owner's instructions. Omit identifying sender and link domains from Codex reply requests. Verify every contributing account permits the same external provider immediately before dispatch. Store what Daymail handed the provider and distinguish API spending from Codex subscription usage.",
+        "Older mail and saved notes can help a reply, but a malformed excerpt for one source can prevent drafting. Try the full set first. When local validation rejects it, allow one local attempt with the selected email and the same owner inputs. Require validation and consent before dispatch. A preview based on the selected email must disclose the omission and cite only the evidence Codex received.",
+        "Removing ordinary hiring terms can leave Codex with too little context to answer a question about an application. Permit a fixed English and German vocabulary in locally anonymized evidence for Codex replies. Scope this vocabulary to evidence so an owner’s instructions and other AI tasks keep their own filtering rules."
       ],
       "files": [
-        "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift"
+        "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift"
       ]
     },
     {
@@ -173,7 +176,9 @@
       "title": "Check every inbox before importing the archive",
       "body": [
         "A large first import could delay later accounts for an entire session. Run inbox checks independently, publish the newest available headers and rotate smaller batches of folder, flag and body work. Bound the database query as well as the transport request. A partial batch can add headers, while only a complete inventory can establish that a cached message is gone.",
-        "Apple Mail maintains its own provider connection. Daymail explicitly asks it to check a linked account, limits automatic requests and follows up to observe asynchronous arrivals. A successful read of the local Mail inbox can coexist with a provider request error. Record the last successful check separately and show those two facts together."
+        "Apple Mail maintains its own provider connection. Daymail explicitly asks it to check a linked account, limits automatic requests and follows up to observe asynchronous arrivals. A successful read of the local Mail inbox can coexist with a provider request error. Record the last successful check separately and show those two facts together.",
+        "Routine work and brief requests made the sidebar appear perpetually busy. Reserve the changing footer label for a slower Get Mail request or an error. Keep it on one line and put account and import progress in the details the user opens.",
+        "An inbox notification can arrive soon after a scheduled check. Check the inbox on each pass and track when each secondary folder was last checked, so a burst of arrivals can skip recently visited folders. Manual requests, pending header imports and a targeted Sent refresh can revisit those folders immediately."
       ],
       "files": [
         "Sources/DaymailBridge/Synchronization.swift",
@@ -243,7 +248,8 @@
       "title": "Rebuild newsletter layout for the reader width",
       "body": [
         "Newsletters commonly encode paragraphs, spacing and entire columns inside tables. Dropping every attribute made the text run together and exposed preview text intended for the inbox. Preserve the supported layout cues through a small, validated set of properties and use reader-owned typography in both appearances.",
-        "Measure the formatted content after WebKit lays it out and when the width changes. A short note should finish just above its attachments. Long newsletters should scroll with the message header. Sending the original document directly to WebKit would give the sender control over remote resources, scripts and navigation."
+        "Measure the formatted content after WebKit lays it out and when the width changes. A short note should finish just above its attachments. Long newsletters should scroll with the message header. Sending the original document directly to WebKit would give the sender control over remote resources, scripts and navigation. Size the message header and body to the available pane after reserving space for the sidebar and page margins. Fixed widths on the message container left unused space on large windows. Reflow the content at its current font size when the window changes.",
+        "Original and Reader share a nonpersistent WebKit view and rebuild the message as inert HTML. Original keeps validated sender styles so a newsletter can retain its design. Reader applies the compact layout above. WebKit resolves image identifiers scoped to the document. Daymail serves embedded image bytes locally and fetches remote images after the reader chooses Show Images. Native link handling keeps the current message open and presents the destination when it carries a warning."
       ],
       "files": [
         "Sources/Daymail/MailHTMLPresentation.swift",
@@ -332,7 +338,10 @@
       "body": [
         "Group messages that share verified Message-ID, References or In-Reply-To links. A direct SMTP reply can also carry a local link from its saved send record to a confirmed Sent copy with the same wire ID. Repeated subjects and participants alone leave messages separate. Delayed parents and newly available headers can join previously separate groups.",
         "Retain the provider location of each copy for actions. Count each wire message once and use Sent evidence to identify outgoing turns, including aliases. Keep held mail and ordinary mail separate when listing and counting. Preserve the message selected in the mailbox or cited by chat as the reader moves through the conversation.",
-        "Mobile clients should use the same membership, ordering, account boundaries and per-message read and safety rules. A compact, accessible list of numbered messages can replace the desktop rail."
+        "Show the latest exchange first so readers can scroll down for earlier context. Use the same newest-first order for cards, numbered entries and keyboard shortcuts. Resolve jumps by message ID. Summaries and suggested replies receive the thread in chronological order.",
+        "Fold recognizable reply quotations when an older message has its own card. Keeping this choice in the reader lets people recover the full body on that card and keeps the original available for search, summaries and replies. Preserve ordinary quotations and ambiguous content. Apply the same rules in both formatted styles and plain text.",
+        "Mobile clients should use the same membership, display order, account boundaries and per-message read and safety rules. A compact, accessible list of numbered messages can replace the desktop rail.",
+        "Read each mailbox page from one database snapshot. Newest First can stop after identifying enough distinct conversations. Compute priority across matching members and counts across visible copies, including those outside the current folder. Oldest First and Important First still rank the full set of matches. Prepare headers and quoted replies off the UI thread and discard results superseded by a new request."
       ],
       "files": [
         "Packages/MailStore/Sources/MailStore/Conversations.swift",
@@ -383,6 +392,70 @@
         "docs/distribution.md",
         "docs/public-source.md",
         "scripts/package-dmg.sh"
+      ]
+    },
+    {
+      "id": "ADR-027",
+      "status": "Accepted",
+      "title": "Put each email’s recap beside its sender in thread navigation",
+      "body": [
+        "Readers use the thread list to find the email where someone made a request, answered it or changed the plan. Show one or two AI-written sentences under the sender in each numbered entry. Opening lines often contain a greeting or repeat an earlier reply. While the summary is unavailable, show its status and keep the original email readable in the main pane. Expand the thread and contact lists independently. Fetch additional cached contact notes when the owner asks for more.",
+        "Keep the opened email as the source for participant choices, contact history and sender authentication. Using the visible email for these inputs made the history reload as readers scrolled. Anchor the list preview to the opened email too, so different row heights cannot shift the profile below it. Use the reading position for the index and row highlight. Moving keyboard focus past the visible rows can reveal the next group. A reader can also choose another contact or expand either list.",
+        "Look for a saved contact by the selected email address only after Contacts access is available. Label the source so the owner can distinguish saved details from a sender’s signature. Keep the lookup local to the display. A contact card supplies neither sender authentication nor evidence for an AI summary. On mobile, use only contacts made available by the operating system."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/SenderProfile.swift",
+        "Sources/Daymail/PhonebookContextView.swift",
+        "Sources/DaymailBridge/Phonebook.swift"
+      ]
+    },
+    {
+      "id": "ADR-028",
+      "status": "Accepted",
+      "title": "Test the newsletter browser locally during setup",
+      "body": [
+        "A Mac can have the Playwright files on disk and still be unable to launch Chrome. Exercise the browser used by Daymail on a blank page so a new user can discover a broken installation before trusting it with a publisher request.",
+        "Account import, the local model, the private browser and Codex sign-in have different requirements. Let the user opt into each. A browser failure leaves email and verified one-click unsubscribe available. A manual browser session also remains an option when Codex is unavailable.",
+        "The user can retry a check or copy instructions into an assistant they already use. Build each prompt from the known setup issue. Keep account identifiers, publisher URLs, message content and credentials out of the text."
+      ],
+      "files": [
+        "Sources/DaymailBridge/UnsubscribeBrowser.swift",
+        "scripts/unsubscribe/worker.mjs"
+      ]
+    },
+    {
+      "id": "ADR-029",
+      "status": "Accepted",
+      "title": "Prepare mail summaries during sync and reuse them when writing",
+      "body": [
+        "Queue the logical email and its conversation when mail arrives or a Sent copy confirms a reply. Persist work in SQLite so it resumes after the app closes. Prioritize new mail and pace older mail. Use the account’s AI mode for each email’s recap. Hybrid accounts allow an uncertain local result to go to the selected provider after redaction and a permission check. Multi-email thread summaries and contact notes use on-device inference. An indexed lookup lets the reader show a saved result without starting inference.",
+        "Readers sometimes need the missing recaps of an older thread while new mail is arriving. Save an explicit priority request against that thread’s pending emails, within its account and held-mail boundary. Finish the active job, then take eligible work from the most recently prioritized thread. Repeated clicks reuse the existing jobs. Mobile readers should preserve the request across navigation and restarts, honor retry delays and apply the account’s provider permissions at dispatch.",
+        "Show progress beside the per-email summaries so readers can see when their thread is due. Count distinct eligible emails across the full thread, including entries beyond the preview. Read the queue on selection and on relevant changes to the worker or queue. Use the actual number of runnable priority summaries ahead of this thread’s next one. Mobile clients should preserve that scope and distinguish waiting, active inference, retry and completion.",
+        "Keep a recap of up to eight distinct messages in chronological order as context for reply suggestions. In the reader, use each email’s own saved recap. Changes to source content, visibility or account instructions invalidate affected results. Check the job revision before publishing.",
+        "Keep reply guidance grounded in the selected message. Add bounded, attributed notes from earlier exchanges with the same person only for a matching one-to-one reply. Exclude newer mail and apply the account’s privacy rules before sending any context to an external provider. Mobile clients should retain the same source boundaries, offline read path and resumable scheduling."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/MailSummaries.swift",
+        "Sources/DaymailBridge/MailSummaries.swift",
+        "Sources/DaymailBridge/Reading.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift"
+      ]
+    },
+    {
+      "id": "ADR-030",
+      "status": "Accepted",
+      "title": "Use an independent mail service for notification delivery",
+      "body": [
+        "A fresh inbox header can arrive long before its safety and importance assessment. Offer immediate inbox alerts and a separate important-only mode. Resolve a notification by its local account and message identity so another reply or a folder move does not change what opens.",
+        "Use a per-user background item for after-Quit checks. Give one process at a time ownership of the mail store. The service handles notification authorization and delivery. Keep sending, automatic filing and archive maintenance in the main app.",
+        "Foundation reserves the running app’s bundle identifier for its standard defaults. Use those defaults in the main app and open that domain by name from the helper. Give each fixture mailbox its own named suite so that its notification settings remain isolated.",
+        "A floating AppKit panel lets the reader glance at an email in the current Space and choose when to open Daymail. Reuse the same message body and local risk checks as the full reader."
+      ],
+      "files": [
+        "Sources/DaymailBridge/MailAlerts.swift",
+        "Sources/DaymailAlertSupport/MailAlertService.swift",
+        "Sources/Daymail/NotificationPreview.swift"
       ]
     }
   ]
