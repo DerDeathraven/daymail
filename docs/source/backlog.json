@@ -1,0 +1,216 @@
+{
+  "title": "Backlog",
+  "intro": "Use the acceptance criteria to close each item and append the result to the history.",
+  "entries": [
+    {
+      "id": "REL-001",
+      "status": "Personal account validation",
+      "title": "Validate provider behavior in a dedicated mailbox",
+      "body": [
+        "Connect each intended provider, check folder role discovery, UIDVALIDITY, capability negotiation, external edits, read/flag convergence, SMTP Sent-copy behavior and draft cleanup. Confirm real account passwords are held only by Keychain."
+      ],
+      "files": [
+        "Packages/MailTransportKit/Sources/MailTransportKit/IMAPSMTPTransport.swift"
+      ]
+    },
+    {
+      "id": "REL-002",
+      "status": "Evaluation",
+      "title": "Measure classification and filing precision on representative mail",
+      "body": [
+        "Use held-out, human-labeled German and English messages. Track urgent misses, false moves, uncertainty, cloud escalation, redaction misses, latency and resource use. Enable automatic filing only with at least 99% filing precision and zero missed urgent examples in the critical suite. Preserve new model results in the history before changing defaults.",
+        "The initial three evaluations did not qualify a category. For a future release, predeclare a fresh bilingual cohort, minimum language coverage and critical cases before running it. Evaluate personal mailbox labels separately when available.",
+        "For prompt revisions, include authenticated payee changes, requests for secrets or device access, deferred QR or callback requests, benign tracking redirects and ordinary bilingual mail. Record false warnings, dangerous misses and abstentions separately. Check that explanations cite the supplied evidence and distinguish missing information from failed checks.",
+        "Count cases held solely for automatic filing separately from messages with an unresolved assessment. The regression cases cover ordinary correspondence, conflicting evidence, owner corrections and the effect on previously assessed mail."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Packages/MailIntelligence/Quality/README.md"
+      ]
+    },
+    {
+      "id": "REL-003",
+      "status": "Integration validation",
+      "title": "Validate a billed cloud request with an owner-supplied key",
+      "body": [
+        "Review the payload for a synthetic ambiguous message, compare its receipt with the transmitted request, verify provider usage and confirm the configured monthly limit pauses escalation."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/Cloud.swift"
+      ]
+    },
+    {
+      "id": "MOB-001",
+      "status": "Future",
+      "title": "Port core capabilities to mobile",
+      "body": [
+        "Use the capability IDs, portable examples, local-only privacy requirements and recovery tests as acceptance criteria. iOS can share Swift code. Android needs a matching schema decoder, explicit account isolation, platform storage, inference and notification adapters.",
+        "For Smart Tags and archive triage, reproduce the revision test vector on the target platform. Using a synthetic mailbox, check a changed prompt, interrupted body download, restart, correction during inference and priority for new mail. Adapt scheduling to the OS while keeping historical work free of notifications and remote mailbox changes.",
+        "Carry the selected account or folder into risk filters, searches and pagination. Use the same priority eligibility and stable date ordering as the Mac. At narrow widths, show the full domain on warning rows and keep the verdict accessible without color.",
+        "Keep the safety verdict first in the message row and show every assigned Smart Tag beneath it in Newsletter, Important, Shopping and Delivery order. Use equivalent platform icons and provide the tag names through the screen reader and in the message details on touch devices. Verify that a shipping confirmation can show two symbols and a scam shows only its verdict.",
+        "On a mobile upgrade, repair derived tags from cached assessments and original headers. Keep list metadata local, resume interrupted batches, and check the visible list and tagged folders after the repair.",
+        "Port the formatted reader with tests at phone and tablet widths. Keep data tables readable, reflow decorative columns, apply the same safe display defaults and retain the plain fallback. Verify that rendering a newsletter makes no network requests.",
+        "Carry separate summaryBasePrompt and replyBasePrompt values with each account, treating missing or empty values as default behavior. Limit each prompt to 4,000 characters, privacy-filter context for hybrid processing, and keep suggested replies behind preview, explicit insertion and explicit send. Account context must not change triage revisions or leak into another account’s generation.",
+        "Preserve the single-click unsubscribe authorization, account-bound sending identity, transactionally saved local rule and distinction between requested and confirmed. Keep sensitive URLs and form values on device. Support a manual handoff and recover an interrupted submission without a duplicate send.",
+        "Carry the selected message into an oldest-first conversation view. Offer a numbered picker on small screens with an accessible direction, sender, timestamp and position for each turn. Apply mailbox filters before grouping, preserve unread flags and count distinct messages within each account and held-mail partition."
+      ],
+      "files": [
+        "docs/contracts/triage-v1.json",
+        "docs/contracts/analysis-revision.json",
+        "docs/contracts/mail-location.json"
+      ]
+    },
+    {
+      "id": "REL-004",
+      "status": "Host permission needed",
+      "title": "Exercise the full macOS accessibility click-through",
+      "body": [
+        "Four native UI rendering and behavior checks passed. The host timed out enabling accessibility for the XCUITest runner. Run the Daymail UI scheme with macOS automation access to verify onboarding and keyboard navigation through a live window.",
+        "In a live message list, check the 0.3.1 triage symbols while a row is selected and while moving through rows with VoiceOver. Confirm the icon names distinguish suspected spam from other suspicious mail and awaiting analysis from unresolved review. Check that the open message states the verdict and the reason for a warning.",
+        "Check the compose header × with VoiceOver. Closing the composer saves the unsent draft and closing the reply assistant keeps the draft open."
+      ],
+      "files": [
+        "Tests/DaymailUITests/DaymailUITests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
+        "Sources/Daymail/Composer.swift"
+      ]
+    },
+    {
+      "id": "REL-005",
+      "status": "Owner account validation",
+      "title": "Verify Apple Mail behavior with a selected provider",
+      "body": [
+        "After the owner grants Automation access, link a Mail-enabled account. Compare the inbox, nested folders, locally available attachments, read flags, an explicitly chosen move and undo in both apps. Validate a send to an owned address, the selected From address, and one Sent copy. Check recovery after Mail is offline or authorization is revoked. Record provider quirks without logging private mail.",
+        "Version 0.4.1 adds per-account inbox timestamps and import counts for checking a running installation. For provider delivery latency, use a known incoming message and compare its appearance in Apple Mail and Daymail during a large archive import.",
+        "With an owned test mailbox, send a native Apple Mail reply using an alias and edited recipients, then confirm that the synchronized Sent copy carries the expected reply headers and appears once in the numbered conversation."
+      ],
+      "files": [
+        "Packages/MailTransportKit/Sources/MailTransportKit/AppleMailTransport.swift",
+        "Tests/DaymailBridgeTests/AppleMailConnectionTests.swift"
+      ]
+    },
+    {
+      "id": "REL-006",
+      "status": "Future",
+      "title": "Expand checks for impersonated organizations",
+      "body": [
+        "Daymail 0.3.0 recognizes Hermes Germany claims and explicit display-name domain conflicts across senders. Daymail 0.4.2 adds Spotify billing impersonation checks. Before expanding to another organization, document its published domains and test legitimate regional and partner mail, quoted notices, look-alike domains and unrelated names against bilingual synthetic fixtures. A brand mention or country suffix alone must leave the sender check neutral. Reserve Obvious Scam for corroborated cases."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/SenderRiskPolicy.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/SenderRiskPolicyTests.swift"
+      ]
+    },
+    {
+      "id": "REL-007",
+      "status": "Implemented",
+      "title": "Provide per-account context for writing and threat assessment",
+      "body": [
+        "Delivered separate optional base prompts with a 4,000-character limit, persistence across restart and backward-compatible decoding. Summaries and reply suggestions use the matching account and purpose. Clearing a prompt restores the default.",
+        "Synthetic tests cover persistence, account isolation, task separation, privacy filtering and required citations. The composer previews and refines a reply before the owner explicitly inserts it. The owner can replace their authored text and undo the change. Sending remains a separate action.",
+        "On mobile, retain the account boundary, optional-field decoding, context limit and privacy filter. Use both prompts as business background for classification while preserving sender and sensitive-action checks. Keep suggestion generation separate from draft mutation and delivery.",
+        "Delivered account-specific threat revisions and background rechecks after prompt edits or clearing, with retained assessments and owner corrections. Synthetic privacy, migration and support-versus-threat regressions verify the extension.",
+        "The desktop composer keeps session-only refinements in a right-hand panel. Mobile acceptance includes protection for newer edits and older drafts, independent signature and quote handling, accessible actions and a preview that exposes generation notices separately from the text to insert.",
+        "Mobile acceptance also covers a stalled reply and an answer that arrives after Retry. Stop or timeout must preserve the draft and earlier previews. Exercise a reply to incoming mail and a follow-up to sent mail, including a thread with an uncached earlier message. The selected target and author roles must survive filtering for each enabled provider."
+      ],
+      "files": [
+        "Sources/Daymail/Preferences.swift",
+        "Sources/Daymail/Composer.swift",
+        "Sources/DaymailBridge/ClientContracts.swift",
+        "Sources/DaymailBridge/Reading.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift",
+        "Tests/DaymailBridgeTests/AccountContextTests.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/IntelligenceTests.swift",
+        "Sources/DaymailBridge/AnalysisQueue.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/AnalysisPromptVersion.swift",
+        "Packages/MailStore/Sources/MailStore/MessageStore.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/TriageContextTests.swift",
+        "Sources/Daymail/ComposeEditor.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
+        "Packages/MailStore/Tests/MailStoreTests/ArchiveTests.swift"
+      ]
+    },
+    {
+      "id": "REL-008",
+      "status": "Implemented",
+      "title": "Separate unwanted company mail and surface important exceptions",
+      "body": [
+        "Support sender and domain rules, a recoverable holding mailbox, and release into the inbox and Important after a completed qualifying assessment. Keep pending mail out of normal inbox searches. Exercise overlapping rules, restarts and the case where the same sender sends both a promotion and an important notice.",
+        "The newsletter reader also offers Unsubscribe and tracks publisher responses independently of the local routing rule. Acceptance includes scriptable English and German preference pages, configured sending aliases, private browser handoff and a lost acknowledgment across restart."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/MessageStore.swift",
+        "Sources/DaymailBridge/AnalysisQueue.swift",
+        "Sources/Daymail/Workspace.swift"
+      ]
+    },
+    {
+      "id": "REL-009",
+      "status": "Implemented",
+      "title": "Read sent and received replies together",
+      "body": [
+        "Group linked mail across folders, open at the newest matching message and navigate older and newer turns from a numbered map. Exercise a four-message exchange, duplicate copies, missing links, mailbox filters, a long history and an existing archive. Each reply and attachment must belong to the selected turn."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/Conversations.swift",
+        "Tests/DaymailBridgeTests/ConversationTests.swift",
+        "Tests/DaymailBridgeTests/TransportIntegrationTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "REL-010",
+      "status": "Implemented",
+      "title": "Use the Mac owner’s Codex allowance for anonymized mail assistance",
+      "body": [
+        "Accept separate per-account consent for Codex and API-key inference. Exercise anonymized replies and revisions, uncertain-case escalation, mixed-account questions, failure recovery and preservation of API spending. The live smoke test uses synthetic mail and an explicit opt-in."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/CodexCLI.swift",
+        "Tests/DaymailBridgeTests/CodexSubscriptionSmokeTests.swift"
+      ]
+    },
+    {
+      "id": "REL-011",
+      "status": "Implemented",
+      "title": "Provide self-contained writing-style guidance for local replies",
+      "body": [
+        "Embedded compact write-like-me principles for current instructions, audience fit, genuine owner examples, layout and directness, natural wording and final factual review. No runtime skill access or saved private writing examples are required.",
+        "Verify provider routing and a local-model reply that preserves the owner’s draft style without inheriting unrelated quoted promises. Mobile implementations must preserve provenance boundaries and explicit owner preference priority."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/IntelligenceTests.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/ReplyStyleTests.swift"
+      ]
+    },
+    {
+      "id": "REL-012",
+      "status": "Implemented",
+      "title": "Read a correspondent’s history when receiving or composing mail",
+      "body": [
+        "Show prior sent and received interactions across subjects, allow explicit source inspection and offer a cached company profile for newsletters and automated notices. Support a first contact, multiple recipients, an existing archive and changes of sending account.",
+        "Verify distinct-message counts across folder copies and daily refreshes. Exercise connected-account isolation, stale jobs, source links and reader and composer presentation with synthetic mail. Keep model work and mailbox aggregation off the profile read path on desktop and mobile."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/Profiles.swift",
+        "Tests/DaymailBridgeTests/ProfileMaintenanceTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "REL-013",
+      "status": "Awaiting first public release",
+      "title": "Verify the first preview download and the transition to signed releases",
+      "body": [
+        "Follow the website download without a GitHub login. Compare the published checksum, mount the image and confirm the preview label and first-open warning are visible before installation. On an Apple silicon Mac running macOS 26 or later, verify that the app reaches the account picker with no accounts, model or credentials preinstalled.",
+        "Verify the optional preference-page flow with a separately installed Chrome. Once Apple signing is configured, check that the same website URL resolves to the new checksum, the release identifies the signed build, and Gatekeeper accepts it on a clean Mac."
+      ],
+      "files": [
+        "docs/distribution.md",
+        "scripts/package-dmg.sh"
+      ]
+    }
+  ]
+}

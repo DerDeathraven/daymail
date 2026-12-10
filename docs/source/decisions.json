@@ -1,0 +1,389 @@
+{
+  "title": "Decision records",
+  "intro": "Record alternatives and consequences alongside the behavior they determine.",
+  "entries": [
+    {
+      "id": "ADR-001",
+      "status": "Accepted",
+      "title": "Use IMAP for shared state and SMTP for sending",
+      "body": [
+        "A local-only sorter would leave the phone and webmail out of date. Server folders, flags and drafts therefore use IMAP. SMTP handles submission. SwiftMail isolates protocol implementation behind a Swift adapter. Verified UID-based moves allow a recoverable filing history."
+      ],
+      "files": [
+        "Packages/MailTransportKit/Sources/MailTransportKit/IMAPSMTPTransport.swift"
+      ]
+    },
+    {
+      "id": "ADR-002",
+      "status": "Accepted",
+      "title": "Run the smaller model first",
+      "body": [
+        "The Mac is always on and has 16 GB of shared memory. An embedded quantized model supports both an offline mode and a hybrid mode without running a separate AI service. A one-time model download is required. Hybrid processing uses the stronger model for unresolved cases.",
+        "The Codex account mode makes an exception for Suggest Reply. An explicit click or refinement asks Codex to write the preview every time. The local model anonymizes its inputs first. This gives the owner the chosen writing model while keeping automatic triage, summaries and questions local when the evidence is clear."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift"
+      ]
+    },
+    {
+      "id": "ADR-003",
+      "status": "Accepted",
+      "title": "Limit what can cross the cloud boundary",
+      "body": [
+        "Context helps detect impersonation, so public sender and link domains may accompany redacted text. A fail-closed sanitizer, structured adapter, budget reservation and exact local receipts make that choice inspectable. Local-only accounts override hybrid settings for mixed-account retrieval.",
+        "A reply suggestion needs the meaning of the correspondence and the owner's instructions. Omit identifying sender and link domains from Codex reply requests. Verify every contributing account permits the same external provider immediately before dispatch. Store what Daymail handed the provider and distinguish API spending from Codex subscription usage."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift"
+      ]
+    },
+    {
+      "id": "ADR-004",
+      "status": "Accepted",
+      "title": "Keep suggestions and mutations distinct",
+      "body": [
+        "Misfiled important mail defeats the purpose of the client. A model can propose a category but cannot invoke mail commands. Approved rules, corrections, account scope, evidence quality and the review gate control automatic moves. Human approval is required for new folders."
+      ],
+      "files": [
+        "Sources/DaymailBridge/Actions.swift"
+      ]
+    },
+    {
+      "id": "ADR-005",
+      "status": "Accepted",
+      "title": "Keep the UI native and preserve porting contracts",
+      "body": [
+        "SwiftUI, AppKit, Quick Look, Keychain and Vision suit the Mac. SQLite, versioned data examples, capability IDs and behavior tests define the contract for iOS and Android. Android will need its own inference, secure storage, UI, OCR and background scheduling implementations.",
+        "Put the compose close control at the top left of the header so the owner can recognize it in new messages, replies and forwards. Save successfully before dismissing. The reply assistant has its own close control for hiding the panel. Use the same save-before-close behavior on mobile."
+      ],
+      "files": [
+        "docs/contracts/mail-location.json",
+        "docs/contracts/triage-v1.json",
+        "Sources/Daymail/Composer.swift"
+      ]
+    },
+    {
+      "id": "ADR-006",
+      "status": "Accepted",
+      "title": "Gate automatic moves by measured category",
+      "body": [
+        "The broad classifier missed the filing precision and critical-mail release thresholds. Model-reported confidence cannot grant authority to move a message. The release identifies qualified local categories, and the account owner chooses rules and destinations. Cloud classifications remain suggestions until evaluated.",
+        "Keep the first failed evaluation and use a separate corpus for a narrower policy. Report eligibility and abstentions alongside precision. A high score based on few predictions still needs personal mailbox feedback."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/FilingValidation.swift"
+      ]
+    },
+    {
+      "id": "ADR-007",
+      "status": "Accepted",
+      "title": "Let the owner specify a recurring message and its destination",
+      "body": [
+        "An exact sender and subject filter makes recurring filing available while model-chosen categories await validation. The owner chooses the destination and enables that account. The model still checks each arrival for risk and priority. A cloud result, ambiguous rule or changed rule cannot authorize an automatic move.",
+        "Rules from earlier versions that lack an exact subject keep their category semantics. A mobile client must preserve this distinction during migration."
+      ],
+      "files": [
+        "Sources/DaymailBridge/FilingPolicy.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/FilingValidation.swift",
+        "docs/contracts/filing-rule.json"
+      ]
+    },
+    {
+      "id": "ADR-008",
+      "status": "Accepted",
+      "title": "Use Mail’s automation interface for existing Internet Accounts",
+      "body": [
+        "The owner wanted to reuse current sign-ins without entering provider credentials again. Daymail uses Apple Mail as the authenticated mail client for selected accounts. A bundled, fixed automation script receives structured input. Account discovery reads identifiers, names and aliases after an explicit request. Mail for another account is outside the chosen mailbox’s operations.",
+        "Mail exposes local record numbers and assigns its own outgoing internet message IDs. Daymail verifies envelopes before mutations, keeps editable drafts locally, and leaves uncertain submissions for review. Apple handles provider authentication and Sent filing. The direct IMAP/SMTP adapter continues to support independent connections on macOS and defines the protocol reference for future ports."
+      ],
+      "files": [
+        "Packages/MailTransportKit/Sources/MailTransportKit/AppleMailTransport.swift",
+        "Packages/MailTransportKit/Sources/MailTransportKit/Resources/AppleMail.js",
+        "Sources/DaymailBridge/MoveRecovery.swift",
+        "Sources/DaymailBridge/Actions.swift"
+      ]
+    },
+    {
+      "id": "ADR-009",
+      "status": "Accepted",
+      "title": "Require corroboration for the red scam warning",
+      "body": [
+        "A sender can put an organization’s name in a display name or sign a delivery notice in its name. Daymail compares that claim with the actual From domain. The Hermes Germany check uses myhermes.de and hermesworld.com, both published on its security site, and accepts subdomains on DNS label boundaries. This limited reference cannot authenticate mail or identify every authorized partner. The country suffix carries no weight. A mismatch alone calls for an amber warning.",
+        "A red warning requires a request to act and corroborating sender, link or trusted authentication evidence. An AI prediction alone can raise an amber warning. Preserve the observed domains in the explanation so the reader can check the reasoning. The risk band and importance are independent, so an ordinary high-priority message can still appear in Needs Attention.",
+        "Spotify identifies payment-detail requests as a phishing indicator in its published guidance at https://support.spotify.com/us/article/spotify-email-legit/. A first-party Spotify claim from an unrelated domain combined with an authored payment-update request supplies both identity and action evidence. A link or authentication result is optional for this finding. Keep ordinary merchant receipts, forwarded warnings and quoted examples distinct from first-party demands. A matching domain alone cannot establish that a message is genuine.",
+        "A trial change to the general billing prompt also caused the pinned model to flag a legitimate urgent repair appointment. The targeted sender check corrected the billing examples while the established model instructions retained the ordinary, high-priority repair verdict.",
+        "Cache the risk band separately from the detailed result and filter in SQLite before selecting a page. Older records start without a band. Resume policy checks from durable progress and update only records whose previous assessment still matches. Mobile clients should preserve these rules so that incomplete work never makes a message look safe."
+      ],
+      "files": [
+        "README.md",
+        "Packages/MailIntelligence/Sources/MailIntelligence/SenderRiskPolicy.swift",
+        "Packages/MailStore/Sources/MailStore/MessageStore.swift",
+        "docs/contracts/triage-v1.json"
+      ]
+    },
+    {
+      "id": "ADR-010",
+      "status": "Accepted",
+      "title": "Assess the requested action using the evidence each model can see",
+      "body": [
+        "A legitimate account can carry a fraudulent payment request. A legitimate newsletter can use a tracking redirect. The revised prompt asks the model to describe what the sender requests, weigh consequences and identify corroborating or conflicting evidence. Missing authentication, an obscured target or incomplete attachment text can leave the question unresolved.",
+        "Adopted the report’s guidance within the existing read-only triage pipeline. The model can suggest checking an established contact or opening a known portal independently. It has no tools to visit message destinations, look up unrelated mailbox records, call senders or consult public scanners. References to QR codes and attachments rely on text and metadata the existing local extractor supplies.",
+        "The sender checks in code continue to enforce the strongest warning. The prompt confers no authority to send, file or quarantine a message. Mobile ports should apply the same evidence criteria to both inference paths, preserve the redaction boundary and support an unknown verdict."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/SenderRiskPolicy.swift"
+      ]
+    },
+    {
+      "id": "ADR-011",
+      "status": "Accepted",
+      "title": "Give the sender and the triage verdict different visual roles",
+      "body": [
+        "The owner asked for a quieter message list. Removing the repeated verdict bubble gives the sender more space. A consistent leading edge makes the risk color easy to scan, and the adjacent shield, triangle, octagon or question mark distinguishes each state by shape.",
+        "The symbol’s accessible name and tooltip identify the verdict in a compact row. The open message spells it out and shows the reason for a warning. A touch-based mobile client should provide the same visible verdict in the reader and expose it to its platform screen reader."
+      ],
+      "files": [
+        "Sources/Daymail/Workspace.swift",
+        "Sources/Daymail/Reader.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "ADR-012",
+      "status": "Accepted",
+      "title": "Give new mail priority while the archive catches up",
+      "body": [
+        "The owner wants older mail to become searchable by topic and to benefit from better prompts. The Mac can work through the archive while it has spare capacity. Bounded batches, a pause between batches and capacity checks before each older message leave room for incoming mail, manual retries and other applications.",
+        "Use each completed assessment’s prompt fingerprint to decide whether it is current. Legacy mail with no fingerprint and mail assessed under an older revision can be revisited at any age. Persist per-message retry times so a closed mailbox or unavailable body cannot block unrelated work. Keep the prior verdict until a successful replacement and guard the write against a concurrent move, correction or reclassification.",
+        "Store Smart Tags in a locally indexed field. A real order can be both Shopping and Delivery. A high-priority message can be Important. Evidence of fraud or uncertainty about safety suppresses every tag. Separating a filing hold from a security concern lets a routine newsletter appear in Newsletter while its folder suggestion still awaits approval. Archive assessment may use authorized redacted hybrid inference and never triggers mail actions or alerts."
+      ],
+      "files": [
+        "Sources/DaymailBridge/AnalysisQueue.swift",
+        "Sources/DaymailBridge/ArchiveCapacity.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/SmartTagPolicy.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/AnalysisPromptVersion.swift",
+        "docs/contracts/analysis-revision.json"
+      ]
+    },
+    {
+      "id": "ADR-013",
+      "status": "Accepted",
+      "title": "Check every inbox before importing the archive",
+      "body": [
+        "A large first import could delay later accounts for an entire session. Run inbox checks independently, publish the newest available headers and rotate smaller batches of folder, flag and body work. Bound the database query as well as the transport request. A partial batch can add headers, while only a complete inventory can establish that a cached message is gone.",
+        "Apple Mail maintains its own provider connection. Daymail explicitly asks it to check a linked account, limits automatic requests and follows up to observe asynchronous arrivals. A successful read of the local Mail inbox can coexist with a provider request error. Record the last successful check separately and show those two facts together."
+      ],
+      "files": [
+        "Sources/DaymailBridge/Synchronization.swift",
+        "Sources/Daymail/Workspace.swift",
+        "Packages/MailTransportKit/Sources/MailTransportKit/Resources/AppleMail.js"
+      ]
+    },
+    {
+      "id": "ADR-014",
+      "status": "Accepted",
+      "title": "Ask for review when the assessment needs a decision",
+      "body": [
+        "A missing automatic filing rule was sending confidently assessed newsletters and everyday correspondence to Review. Keep the underlying filing hold for move authorization. Use the completed risk and priority assessment to decide what the owner needs to see. Escalate to ChatGPT only when an assessment still has a substantive question.",
+        "For a mobile port, derive the review flag and risk band together. Preserve manual corrections, unresolved signals and missing evidence. A change to this distinction can update cached results locally, using a versioned check against the previous assessment and without sending mail content to a model."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/Types.swift",
+        "Sources/DaymailBridge/RiskTriage.swift",
+        "Sources/DaymailBridge/FilingPolicy.swift"
+      ]
+    },
+    {
+      "id": "ADR-015",
+      "status": "Accepted",
+      "title": "Keep risk filters and ordering beside the message list",
+      "body": [
+        "A sidebar risk shortcut changes the whole view. Putting the same choices above the messages lets the owner narrow one account, folder or search. Selecting an account opens its inbox and its disclosure button handles navigation to folders.",
+        "Use chronological order by default. Keep an urgent claim in suspicious mail from promoting it in Important first. A completed safe assessment, eligibility for attention and the owner’s corrections determine priority. Local date headings and the actual sender domain make the scan possible in a narrow list."
+      ],
+      "files": [
+        "Sources/Daymail/Workspace.swift",
+        "Sources/Daymail/Desk.swift",
+        "Packages/MailStore/Sources/MailStore/MessageStore.swift"
+      ]
+    },
+    {
+      "id": "ADR-016",
+      "status": "Accepted",
+      "title": "Show each topic below the safety verdict",
+      "body": [
+        "The owner wants to recognize a message’s topics while scanning the inbox. Reuse the sidebar’s symbols beneath the verdict so a tag has the same meaning in both places. Stacking the icons keeps the verdict first and preserves space for the sender and subject.",
+        "Draw one icon for each stored tag in a consistent order. The tag names are available on hover and through VoiceOver. The list can display tags as soon as the existing assessment makes them available."
+      ],
+      "files": [
+        "Sources/Daymail/Desk.swift",
+        "Sources/Daymail/Workspace.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "ADR-017",
+      "status": "Accepted",
+      "title": "Repair missing Newsletter tags using the saved assessment",
+      "body": [
+        "A recurring publication can have a subject that names only the story or offer. For mail already assessed as ordinary and categorized as Newsletters, list headers and evidence of an actual mailing can corroborate that category. Keep subscription administration, quoted text and transactional mail out of this new rule.",
+        "Repair affected rows in a resumable local migration. Only the derived tags change. The stored verdict, analysis fingerprint and owner corrections remain the basis of the decision, so this repair needs no model call."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/SmartTagPolicy.swift",
+        "Packages/MailStore/Sources/MailStore/MessageStore.swift",
+        "Sources/DaymailBridge/AnalysisQueue.swift"
+      ]
+    },
+    {
+      "id": "ADR-018",
+      "status": "Accepted",
+      "title": "Rebuild newsletter layout for the reader width",
+      "body": [
+        "Newsletters commonly encode paragraphs, spacing and entire columns inside tables. Dropping every attribute made the text run together and exposed preview text intended for the inbox. Preserve the supported layout cues through a small, validated set of properties and use reader-owned typography in both appearances.",
+        "Measure the formatted content after WebKit lays it out and when the width changes. A short note should finish just above its attachments. Long newsletters should scroll with the message header. Sending the original document directly to WebKit would give the sender control over remote resources, scripts and navigation."
+      ],
+      "files": [
+        "Sources/Daymail/MailHTMLPresentation.swift",
+        "Sources/Daymail/SafeMailHTML.swift",
+        "Sources/Daymail/Reader.swift"
+      ]
+    },
+    {
+      "id": "ADR-019",
+      "status": "Accepted",
+      "title": "Keep account background separate for summaries and replies",
+      "body": [
+        "Work and personal accounts need different background and writing preferences. Store two optional prompts with each account instead of changing a global system prompt. Separate fields let a summary emphasize decisions while a reply follows the owner’s preferred tone. Empty values restore default behavior without a data migration.",
+        "Apply context only to the requested summary or reply, as a distinct ownerContext field. Keep the existing trust boundaries and citation checks; use the privacy allowlist before optional cloud escalation. This can reduce the usefulness of specific project details in cloud output, but preserves the existing privacy contract. Leave triage fingerprints and historical assessments unchanged.",
+        "Reply generation returns a preview. The owner inserts and edits it before sending through the existing composer. Reject a mismatched account, discard obsolete generation results after a context change, and preserve draft text. These boundaries also apply to mobile clients.",
+        "ADR-021 extends the original summary/reply-only scope: both prompts now also inform threat assessment, with account-specific revision tracking. The remaining writing, privacy and explicit-send boundaries still apply.",
+        "Keep reply conversations in memory for the open draft. Owners can iterate in the side panel without changing their email. Apply a reviewed revision to the authored section only, guard against edits made since the preview and support Undo. Keep the signature and original separate so they survive replacement, autosave and delivery. Keep conversation turns separate from evidence and filter draft and conversation content before authorized cloud use.",
+        "Load the target before looking up earlier messages. Use cached history and reserve at least half the message-body budget for the target so older mail cannot crowd out the question being answered. Supply author roles from the mailbox and carry them through anonymization. This lets the model distinguish an incoming question from the owner’s own sent follow-up.",
+        "Give each request its own deadline and identity. Stop and timeout must return control even if the provider keeps running. Only the current request can publish a preview or an error. Mobile composers should support the same recovery with the draft and earlier suggestions intact."
+      ],
+      "files": [
+        "Sources/Daymail/Preferences.swift",
+        "Sources/Daymail/Composer.swift",
+        "Sources/DaymailBridge/ClientContracts.swift",
+        "Sources/DaymailBridge/Reading.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift",
+        "Tests/DaymailBridgeTests/AccountContextTests.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/IntelligenceTests.swift",
+        "Sources/Daymail/ComposeEditor.swift"
+      ]
+    },
+    {
+      "id": "ADR-020",
+      "status": "Accepted",
+      "title": "Hold listed senders locally until triage finds a reason to interrupt",
+      "body": [
+        "A company can send both promotions and important notices from the same mailbox. Keep the sender preference separate from the fraud verdict. Show all matched incoming messages in a recoverable holding mailbox until the existing assessment makes one eligible for the inbox and Important.",
+        "Evaluate the preference locally against the sender address. An explicit domain rule can match multiple senders. Use the existing local or hybrid assessment for the exception, without requiring another model request. This lets the user reverse the rule immediately and avoids training the provider’s junk filter on legitimate notices."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/MessageStore.swift",
+        "Sources/DaymailBridge/FilingPolicy.swift"
+      ]
+    },
+    {
+      "id": "ADR-021",
+      "status": "Accepted",
+      "title": "Use account business context without granting sender trust",
+      "body": [
+        "A support mailbox needs product terminology and expected customer requests to distinguish ordinary support from spam or scams. Reuse both existing account prompts as separate owner background rather than requiring a third copy. Triage ignores writing directives and retains the common threat policy, deterministic sender checks and structured result. The triage redactor and receipt verifier do not receive owner context; optional cloud triage receives only its deterministic privacy-filtered form.",
+        "Fingerprint the normalized context with the base policy revision and compare archive work per account. A new account index makes those seeks independent of other accounts. Context edits and clearing survive restart without deleting prior results or corrections; reject a generation completed against obsolete context. This changes classification instructions and therefore the automatic base fingerprint, but not the result schema, receipt/redaction instructions or local sender risk policy.",
+        "Mobile clients must preserve per-account selection, both bounded fields, context hashing, stale-result rejection, deferred retry and correction retention, and existing consent and spending checks. Synthetic tests cover scope, clearing, migration, privacy, normal upload support and malicious requests dressed as support."
+      ],
+      "files": [
+        "Sources/DaymailBridge/AnalysisQueue.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/AnalysisPromptVersion.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift",
+        "Packages/MailStore/Sources/MailStore/MessageStore.swift",
+        "Tests/DaymailBridgeTests/AccountContextTests.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/TriageContextTests.swift",
+        "Packages/MailStore/Tests/MailStoreTests/ArchiveTests.swift"
+      ]
+    },
+    {
+      "id": "ADR-022",
+      "status": "Accepted",
+      "title": "Filter the sender immediately and track the publisher request separately",
+      "body": [
+        "A publisher can ignore an opt-out or require a human step. Save the local rule and the unsubscribe request together so promotions disappear immediately. Keep the existing exceptions for important mail. The Outbox tracks email submission from the configured receiving identity. A website submission or mail handoff counts as requested until the publisher supplies evidence of removal.",
+        "Use a signed one-click declaration only when a configured, trusted receiving service identifies a passing DKIM signature covering both unsubscribe fields. A generic DKIM pass cannot establish this. Use locally parsed footer links for interactive preference pages. The local browser keeps recipient-specific URLs, page text and credentials out of model input. The model selects among numbered actions. The owner can finish login and human checks in an isolated browser.",
+        "Resume preparation on restart. After an interrupted submission, retain the request and check for a matching publisher response before any further automated action. Mobile clients should preserve these states even if they hand website steps to a different browser implementation."
+      ],
+      "files": [
+        "Packages/MailTransportKit/Sources/MailTransportKit/ListAuthentication.swift",
+        "Sources/DaymailBridge/Unsubscribe.swift",
+        "Sources/DaymailBridge/UnsubscribeBrowser.swift",
+        "scripts/unsubscribe/worker.mjs"
+      ]
+    },
+    {
+      "id": "ADR-023",
+      "status": "Accepted",
+      "title": "Link conversations by reply headers within an account",
+      "body": [
+        "Group messages that share verified Message-ID, References or In-Reply-To links. A direct SMTP reply can also carry a local link from its saved send record to a confirmed Sent copy with the same wire ID. Repeated subjects and participants alone leave messages separate. Delayed parents and newly available headers can join previously separate groups.",
+        "Retain the provider location of each copy for actions. Count each wire message once and use Sent evidence to identify outgoing turns, including aliases. Keep held mail and ordinary mail separate when listing and counting. Preserve the message selected in the mailbox or cited by chat as the reader moves through the conversation.",
+        "Mobile clients should use the same membership, ordering, account boundaries and per-message read and safety rules. A compact, accessible list of numbered messages can replace the desktop rail."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/Conversations.swift",
+        "Sources/DaymailBridge/Reading.swift",
+        "Sources/Daymail/Reader.swift"
+      ]
+    },
+    {
+      "id": "ADR-024",
+      "status": "Accepted",
+      "title": "Embed compact style principles rather than assume skill access",
+      "body": [
+        "The local model cannot execute the write-like-me retrieval workflow. Include its reusable writing principles directly in the reply instructions, using only the draft, explicit preferences and properly identified references already supplied. Do not copy private samples into source or create a writing cache. This is writing guidance, not a learned profile of the owner.",
+        "Current audience, purpose, language and owner refinements override inferred style. Match form and voice without importing reference facts, identity claims or commitments. Keep generated proposals and other correspondents’ prose distinct from owner-authored examples. Plain natural wording is the fallback when suitable evidence is unavailable.",
+        "Apply the guidance to replies rather than risk classification. Existing reply safety, privacy filtering, citation validation and preview/insert/send boundaries remain in force across local and external providers and must be retained on mobile."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/IntelligenceTests.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/ReplyStyleTests.swift"
+      ]
+    },
+    {
+      "id": "ADR-025",
+      "status": "Accepted",
+      "title": "Keep contact history independent of reply threading",
+      "body": [
+        "Use the connected account and exact normalized mailbox to identify a person. Keep conversation membership based on reply headers. An employee and an automated publisher can share a domain while retaining different profiles.",
+        "Prepare personal notes with the on-device model on each eligible message. Attribute the note to the actual author, retain a reference to the source, and use confirmed Sent evidence for outgoing notes. A draft can read a profile before sending. The profile worker can resume from SQLite after a restart.",
+        "Compute company totals in scheduled local work and read the last completed snapshot by key. Evaluate domain authentication for the particular delivery and receiver configuration. Mobile implementations should preserve the same trust boundary and cached read path."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/Profiles.swift",
+        "Packages/MailTransportKit/Sources/MailTransportKit/ListAuthentication.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift"
+      ]
+    },
+    {
+      "id": "ADR-026",
+      "status": "Accepted",
+      "title": "Publish each verified disk image as a GitHub Release",
+      "body": [
+        "GitHub Actions artifacts expire and require a GitHub login. A release asset supports anonymous downloads and keeps the same latest-release URL when its filename stays Daymail.dmg. Make a new release visible only when the image and checksum are ready so a failed run leaves the previous download available.",
+        "Package from a staged copy of the app. Retain the notices for bundled dependencies and use an installed Chrome for newsletter preference pages. The public source starts with a reviewed snapshot so local repository history and private development files stay on the development machine.",
+        "Publish clearly labeled previews while Developer ID signing is being set up. The same download URL can later serve a notarized build. When signing is enabled, a signing or notarization failure stops publication."
+      ],
+      "files": [
+        "docs/distribution.md",
+        "docs/public-source.md",
+        "scripts/package-dmg.sh"
+      ]
+    }
+  ]
+}

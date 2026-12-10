@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "risk": "scam",
+  "importance": "unknown",
+  "actionNeeded": false,
+  "category": "Review",
+  "explanation": "The sender’s display name claims example.org, but the actual From address uses example.net. A link shows a different host from its actual destination. The message requests sensitive information or a payment.",
+  "reviewReasons": ["Check the request through an independently known contact or website."],
+  "source": "local",
+  "evidenceReferences": ["message.sender", "message.subject", "message.body", "security.link:mismatch"],
+  "processingComplete": true
+}

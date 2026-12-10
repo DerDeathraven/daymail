@@ -1,0 +1,1 @@
+{"type":"object","properties":{"control":{"type":"integer","description":"An offered control ID, or -1 to request manual help"}},"required":["control"],"additionalProperties":false}

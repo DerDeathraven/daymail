@@ -1,0 +1,637 @@
+import Foundation
+import MailStore
+import MailTransportKit
+
+extension MailClient {
+  func transport(_ id: String) throws -> any MailTransport {
+    if let service = transports[id] { return service }
+    guard let a = accounts[id]?.settings, let uuid = UUID(uuidString: id) else {
+      throw StoreError("Choose a connected account.")
+    }
+    if let mailID = a.appleMailAccountID {
+      let service = environment.makeAppleMailTransport(mailID, a.address)
+      transports[id] = service
+      return service
+    }
+    let service = try environment.makeTransport(
+      TransportAccount(
+        id: uuid, address: a.address, username: a.username,
+        imap: MailEndpoint(host: a.imapHost, port: a.imapPort, startTLS: a.imapPort == 143),
+        smtp: MailEndpoint(
+          host: a.smtpHost, port: a.smtpPort, startTLS: [587, 25].contains(a.smtpPort))))
+    transports[id] = service
+    return service
+  }
+  func saveAccount(_ a: AccountSettings, password: String) async throws {
+    guard accounts[a.id]?.settings.appleMailAccountID == a.appleMailAccountID else {
+      throw StoreError("Connect a different mailbox as a new account.")
+    }
+    if a.appleMailAccountID != nil {
+      guard let old = accounts[a.id]?.settings, old.address == a.address, !a.name.isEmpty else {
+        throw StoreError("The linked address must match the one selected in Apple Mail.")
+      }
+      try await storeAccount(a)
+      return
+    }
+    guard let id = UUID(uuidString: a.id), id != Self.apiKeyID, !a.name.isEmpty,
+      a.address.contains("@"),
+      !a.username.isEmpty, !a.imapHost.isEmpty, !a.smtpHost.isEmpty,
+      (1...65535).contains(a.imapPort), (1...65535).contains(a.smtpPort)
+    else { throw StoreError("Complete the account and server details.") }
+    if let sent = a.sentFolder, sent == a.draftsFolder {
+      throw StoreError("Choose different folders for Sent and Drafts.")
+    }
+    if [a.sentFolder,a.draftsFolder].compactMap({ $0 }).contains(where:{ $0.caseInsensitiveCompare("INBOX") == .orderedSame }) {
+      throw StoreError("Choose a dedicated folder for sent mail and drafts.")
+    }
+    if let old = accounts[a.id]?.settings, old.imapHost != a.imapHost || old.username != a.username
+    {
+      throw StoreError(
+        "Add the changed mailbox as a new account so its messages have a separate cache.")
+    }
+    if !password.isEmpty {
+      try environment.setPassword(password, id)
+    } else {
+      _ = try environment.getPassword(id)
+    }
+    try await storeAccount(a)
+  }
+  func disconnect(_ id: String) async throws {
+    guard let account = accounts[id], let uuid = UUID(uuidString: id), uuid != Self.apiKeyID else {
+      throw StoreError("Invalid account.")
+    }
+    guard !syncing, !draining, !analyzing, operationIDs.isEmpty,
+          !unsubscribeTasks.keys.contains(where: { unsubscribeJobs[$0]?.accountID == id }) else {
+      throw StoreError("An account operation is in progress. Try again when it finishes.")
+    }
+    guard !entries.values.contains(where: { $0.draft.accountID == id && $0.phase != .done }) else {
+      throw StoreError("Resolve the account’s outbox before removing it.")
+    }
+    for intent in try await pendingMoves(id) {
+      try await repository.remove(bucket: intent.bucket, key: intent.message)
+    }
+    try await repository.remove(bucket: "inbox-check", key: id)
+    let forgottenJobs = unsubscribeJobs.values.filter { $0.accountID == id }
+    let receipts = try await repository.values(MailLocation.self, bucket: "unsubscribe-receipt").filter { $0.account == uuid }
+    try await repository.commit([JournalChange(removing: "account", key: id)] + forgottenJobs.map {
+      JournalChange(removing: "unsubscribe", key: $0.id)
+    } + receipts.map { JournalChange(removing: "unsubscribe-receipt", key: receiptKey($0)) })
+    for job in forgottenJobs { unsubscribeJobs[job.id] = nil }
+    state.accountSync[id] = nil
+    idleTasks.removeValue(forKey: id)?.cancel()
+    let prefix = id + "/"
+    headerBacklogs = headerBacklogs.filter { !$0.hasPrefix(prefix) }
+    flagCursor = flagCursor.filter { !$0.key.hasPrefix(prefix) }
+    syncIssues = syncIssues.filter { !$0.key.hasPrefix(prefix) }
+    secondaryFolderCursor[id] = nil
+    lastFolderDiscovery[id] = nil
+    lastProviderRequest[id] = nil
+    discardSearchMailbox(uuid)
+    accounts[id] = nil
+    transports[id] = nil
+    try await repository.forgetAccount(uuid)
+    // Forget local state without issuing remote deletes for a disconnected account.
+    for copy in draftCopies.values.filter({ $0.draft.accountID == id }) {
+      try await repository.remove(bucket: "draftcopy", key: copy.draft.id)
+      try await repository.remove(bucket: "draft-append", key: copy.draft.id)
+      draftCopies[copy.draft.id] = nil
+    }
+    for entry in entries.values.filter({ $0.draft.accountID == id }) {
+      try await repository.remove(bucket: "outbox", key: entry.draft.id)
+      try await repository.remove(bucket: "submission", key: entry.draft.id)
+      entries[entry.draft.id] = nil
+    }
+    for f in flagIntents.values.filter({ $0.location.account == uuid }) {
+      try await repository.remove(bucket: "flags", key: f.id)
+      flagIntents[f.id] = nil
+    }
+    for label in labels.values.filter({ $0.account == id }) {
+      try await repository.remove(bucket: "evaluation-v1", key: label.message)
+      labels[label.message] = nil
+    }
+    roles[id] = nil
+    indexedArchiveRoles[uuid] = nil
+    markers = markers.filter { !$0.key.hasPrefix(id + "/") }
+    try await repository.put(markers, bucket: "sync", key: "initial")
+    try await repository.put(roles, bucket: "roles", key: "all")
+    let attachmentCache = directory.appending(path: "Attachments").appending(path: uuid.uuidString)
+    if FileManager.default.fileExists(atPath: attachmentCache.path) {
+      try FileManager.default.removeItem(at: attachmentCache)
+    }
+    if account.settings.appleMailAccountID == nil { try environment.clearPassword(uuid) }
+    for draft in state.drafts where draft.accountID == id {
+      try await repository.remove(bucket: "draft", key: draft.id)
+    }
+    state.drafts.removeAll { $0.accountID == id }
+    for r in state.rules where r.accountID == id {
+      try await repository.remove(bucket: "rule", key: r.id)
+    }
+    state.rules.removeAll { $0.accountID == id }
+    if state.selected?.accountID == id {
+      selectionRequest = nil
+      state.selected = nil
+      state.conversation = []
+      state.summary = ""
+    }
+    refreshState()
+    try await list()
+  }
+  func refreshFolders(_ id: String, verifyingMoves: Bool = false) async throws {
+    guard let existing = accounts[id] else { return }
+    let remote = try await transport(id).folders()
+    let names = remote.map(\.name)
+    if verifyingMoves { try await recoverMoves(id, folders: names) }
+    var heldFolders: [String] = []
+    if let uuid = UUID(uuidString: id) {
+      for old in existing.folders where !names.contains(old) {
+        if try await hasPendingMove(id, folder: old) {
+          heldFolders.append(old)
+          continue
+        }
+        discardSearchMailbox(uuid, folder: old)
+        try await repository.removeFolder(account: uuid, folder: old)
+        let key = id + "/" + old
+        headerBacklogs.remove(key)
+        flagCursor[key] = nil
+        setSyncIssue(nil, account: id, operation: "cache/" + old)
+        setSyncIssue(nil, account: id, operation: "headers/" + old)
+      }
+    }
+    roles[id] = Dictionary(
+      remote.compactMap { folder in
+        folder.role.map {
+          (folder.name, $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "\\")))
+        }
+      }, uniquingKeysWith: { first, _ in first })
+    try await repository.put(roles, bucket: "roles", key: "all")
+    guard var latest = accounts[id] else { return }
+    latest.folders = names + heldFolders
+    accounts[id] = latest
+    try await updateArchiveExclusions(latest)
+    refreshState()
+    try await repository.put(latest, bucket: "account", key: id)
+  }
+  func folderRole(_ folder: String, account: String) -> String {
+    if accounts[account]?.settings.draftsFolder == folder { return "drafts" }
+    if accounts[account]?.settings.sentFolder == folder { return "sent" }
+    return roles[account]?[folder] ?? folder.lowercased()
+  }
+  func excludesArchive(_ folder: String, account: String) -> Bool {
+    ["sent", "drafts", "trash", "deleted", "outbox", "spam", "junk"].contains(folderRole(folder, account: account))
+  }
+  func updateArchiveExclusions(_ mailbox: AccountMailbox) async throws {
+    guard let account = UUID(uuidString: mailbox.id) else { return }
+    let previous = indexedArchiveRoles[account] ?? [:]
+    var current = [String: String]()
+    for folder in mailbox.folders {
+      let role = folderRole(folder, account: mailbox.id)
+      current[folder] = role
+      if previous[folder] != role {
+        try await repository.setArchiveExcluded(excludesArchive(folder, account: mailbox.id),
+                                                account: account, folder: folder)
+        try await repository.setConversationFolderRole(account: account, folder: folder,
+                                                       sent: role == "sent", draft: ["drafts", "outbox"].contains(role))
+      }
+    }
+    indexedArchiveRoles[account] = current
+  }
+  func unsafeDestination(_ folder: String, account: String) -> Bool {
+    ["trash", "deleted", "junk", "spam", "drafts", "sent", "outbox", "inbox", "all"].contains(
+      folderRole(folder, account: account))
+  }
+  func scheduleSentRefresh(account: String) {
+    guard let sent = roleFolder("sent", account: account), let mailbox = accounts[account] else { return }
+    let secondaryFolders = mailbox.folders.filter { folderRole($0, account: account) != "inbox" }.sorted()
+    guard let position = secondaryFolders.firstIndex(of: sent) else { return }
+    secondaryFolderCursor[account] = position
+    headerBacklogs.insert(account + "/" + sent)
+    if !syncing { scheduleNextSync(after: .seconds(2)) }
+  }
+
+  func scheduleNextSync(after delay: Duration) {
+    guard environment.schedulesBackgroundWork else { return }
+    timer?.cancel()
+    timer = Task { [weak self] in
+      do { try await Task.sleep(for: delay) } catch { return }
+      await self?.backgroundSync()
+    }
+  }
+
+  func backgroundSync() async {
+    do { try await sync(manual: false) } catch { state.status = error.localizedDescription }
+  }
+
+  func sync(manual: Bool = true) async throws {
+    if let syncTask {
+      // A click during a background pass gets a provider check even when its inbox was already visited.
+      if manual { manualSyncRequested = true }
+      try await syncTask.value
+      return
+    }
+    scheduleRiskScan()
+    syncing = true
+    state.busy = true
+    manualSyncRequested = manual
+    let task = Task { @MainActor in
+      var checkedAppleMail = false
+      defer {
+        self.syncing = false
+        self.syncTask = nil
+        self.state.busy = false
+        self.state.syncProgress = nil
+        self.scheduleNextSync(after: self.headerBacklogs.isEmpty && !checkedAppleMail ? .seconds(90) : .seconds(5))
+      }
+      repeat {
+        let isManual = self.manualSyncRequested
+        self.manualSyncRequested = false
+        let requestedProvider = try await self.syncPass(manual: isManual)
+        checkedAppleMail = checkedAppleMail || requestedProvider
+      } while self.manualSyncRequested
+    }
+    syncTask = task
+    try await task.value
+  }
+
+  private func syncPass(manual: Bool) async throws -> Bool {
+    let mailboxes = state.accounts
+    let passStarted = Date()
+    var completed = 0
+    state.syncProgress = "Checking inboxes · 0 of \(mailboxes.count)"
+    // Each account can publish its newest headers as soon as its own transport responds.
+    // Apple events and network calls suspend independently of other accounts on the main actor.
+    let checks = mailboxes.map { mailbox in
+      Task { @MainActor in
+        let slice = await self.checkInbox(mailbox, manual: manual)
+        completed += 1
+        self.state.syncProgress = "Checking inboxes · \(completed) of \(mailboxes.count)"
+        return slice
+      }
+    }
+    var inboxes = [String: FolderSlice]()
+    for check in checks {
+      if let slice = await check.value { inboxes[slice.account] = slice }
+    }
+    try await list()
+    for mailbox in mailboxes {
+      try Task.checkCancellation()
+      let id = mailbox.id
+      // A second pass requested by the owner gets priority over the next batch of older mail.
+      if manualSyncRequested { break }
+      state.syncProgress = "Updating folders · \(mailbox.settings.name)"
+      do {
+        if manual || lastFolderDiscovery[id].map({ Date().timeIntervalSince($0) >= 300 }) != false {
+          try await refreshFolders(id, verifyingMoves: true)
+          lastFolderDiscovery[id] = Date()
+          for folder in accounts[id]?.folders ?? [] where markers[id + "/" + folder] == nil {
+            if folderRole(folder, account: id) != "inbox" { headerBacklogs.insert(id + "/" + folder) }
+          }
+        } else {
+          try await recoverMoves(id, folders: accounts[id]?.folders ?? [])
+        }
+        setSyncIssue(nil, account: id, operation: "folders")
+      } catch {
+        setSyncIssue(error.localizedDescription, account: id, operation: "folders")
+        // A temporary folder-list error leaves the last known folders available offline.
+      }
+      // A verified, previously cached inbox snapshot is enough to hydrate incoming mail immediately.
+      if let inbox = inboxes[id] { await maintainFolder(inbox) }
+      let folders = accounts[id]?.folders ?? []
+      let others = folders.filter { folderRole($0, account: id) != "inbox" }.sorted()
+      let count = min(2, others.count)
+      guard count > 0 else { continue }
+      let start = (secondaryFolderCursor[id] ?? 0) % others.count
+      for offset in 0..<count {
+        if manualSyncRequested { break }
+        let position = (start + offset) % others.count
+        let folder = others[position]
+        secondaryFolderCursor[id] = (position + 1) % others.count
+        state.syncProgress = "Updating \(mailbox.settings.name) · \(folder)"
+        do {
+          if let slice = try await syncHeaders(account: id, folder: folder) {
+            await maintainFolder(slice)
+          }
+          setSyncIssue(nil, account: id, operation: "headers/" + folder)
+        } catch {
+          headerBacklogs.remove(id + "/" + folder)
+          setSyncIssue(folder + " · " + error.localizedDescription, account: id, operation: "headers/" + folder)
+        }
+      }
+    }
+    for f in Array(flagIntents.values) {
+      do {
+        try await applyFlags(f)
+        setSyncIssue(nil, account: f.location.account.uuidString, operation: "flags/" + f.id)
+      } catch {
+        setSyncIssue(error.localizedDescription, account: f.location.account.uuidString, operation: "flags/" + f.id)
+      }
+    }
+    await flushDrafts()
+    await drainOutbox()
+    try await list()
+    state.status = syncIssues.values.sorted().first ??
+      (mailboxes.isEmpty ? "" : headerBacklogs.isEmpty
+        ? "Updated \(Date().formatted(date: .omitted, time: .shortened))"
+        : "Inboxes checked · importing older mail")
+    Task { await self.processAnalysis(profileLimit: self.environment.schedulesBackgroundWork ? 1 : 0) }
+    if Set(accounts.keys) != Set(mailboxes.map(\.id)) { manualSyncRequested = true }
+    return lastProviderRequest.values.contains { $0 >= passStarted }
+  }
+
+  private func checkInbox(_ mailbox: AccountMailbox, manual: Bool) async -> FolderSlice? {
+    let id = mailbox.id
+    let folder = mailbox.folders.first { folderRole($0, account: id) == "inbox" } ?? "INBOX"
+    let providerDue = lastProviderRequest[id].map { Date().timeIntervalSince($0) >= 300 } ?? true
+    if manual || providerDue, let apple = try? transport(id) as? AppleMailTransport {
+      lastProviderRequest[id] = Date()
+      do {
+        try await apple.requestNewMail()
+        setSyncIssue(nil, account: id, operation: "check")
+      } catch {
+        setSyncIssue(error.localizedDescription, account: id, operation: "check")
+      }
+    }
+    do {
+      // Resolve an interrupted move before comparing inbox identities. Its guard intentionally
+      // protects both locations from reconciliation until recovery has verified the outcome.
+      if try await hasPendingMove(id, folder: folder) {
+        let folders = try await transport(id).folders()
+        try await recoverMoves(id, folders: folders.map(\.name))
+      }
+      guard let inbox = try await syncHeaders(account: id, folder: folder) else { return nil }
+      let checked = Date()
+      state.accountSync[id, default: .init()].lastInboxCheck = checked
+      state.accountSync[id, default: .init()].remainingInboxHeaders = inbox.remaining
+      await rememberInboxCheck(accountID: id, at: checked)
+      setSyncIssue(nil, account: id, operation: "inbox")
+      watchInbox(id)
+      return inbox
+    } catch {
+      headerBacklogs.remove(id + "/" + folder)
+      setSyncIssue(error.localizedDescription, account: id, operation: "inbox")
+      return nil
+    }
+  }
+
+  private func rememberInboxCheck(accountID: String, at date: Date) async {
+    do {
+      try await repository.put(date, bucket: "inbox-check", key: accountID)
+      setSyncIssue(nil, account: accountID, operation: "checkpoint")
+    } catch {
+      setSyncIssue("The inbox was checked, but its check time could not be saved.", account: accountID, operation: "checkpoint")
+    }
+  }
+
+  func setSyncIssue(_ issue: String?, account: String, operation: String) {
+    let prefix = account + "/"
+    syncIssues[prefix + operation] = issue
+    state.accountSync[account, default: .init()].issue = syncIssues.filter { $0.key.hasPrefix(prefix) }
+      .sorted { $0.key < $1.key }.first?.value
+  }
+
+  private func watchInbox(_ id: String) {
+    guard environment.schedulesBackgroundWork, accounts[id]?.settings.appleMailAccountID == nil,
+      idleTasks[id] == nil,
+      let service = try? transport(id)
+    else { return }
+    idleTasks[id] = Task { [weak self] in
+      defer { self?.idleTasks[id] = nil }
+      do {
+        while !Task.isCancelled, self?.accounts[id] != nil {
+          try await service.waitForChanges(folder: "INBOX", timeout: 60)
+          guard !Task.isCancelled else { return }
+          await self?.backgroundSync()
+          try await Task.sleep(for: .seconds(2))
+        }
+      } catch { /* The timer re-establishes the watch after reconnect. */  }
+    }
+  }
+
+  private struct FolderSlice {
+    let account: String
+    let folder: String
+    let validity: UInt32
+    let flags: [UInt32]
+    let remaining: Int
+  }
+
+  private func syncHeaders(account: String, folder: String) async throws -> FolderSlice? {
+    guard let uuid = UUID(uuidString: account) else { return nil }
+    let server = try transport(account)
+    let linked = server is any IdentityCheckedMailTransport
+    let inventory = try await server.inventory(folder: folder)
+    let key = account + "/" + folder
+    guard try await !hasPendingMove(account, folder: folder) else {
+      headerBacklogs.remove(key)
+      return nil
+    }
+    let full = Set(inventory.uids)
+    if let previous = markers[key], previous.validity != inventory.uidValidity {
+      discardSearchMailbox(uuid, folder: folder)
+    }
+    // Only the complete inventory is authoritative for deletion. Header fetching is independently paged.
+    let known = try await repository.reconcile(account: uuid, folder: folder,
+                                                validity: inventory.uidValidity, uids: full)
+    let highest = full.max() ?? 0
+    if markers[key]?.validity != inventory.uidValidity {
+      markers[key] = ScopeMarker(validity: inventory.uidValidity, highUID: highest,
+                                 linkedAt: linked ? Date() : nil)
+      // Independent inbox checks may discover their baselines concurrently. Serialize full-map writes.
+      let previousWrite = markerWrite
+      let write = Task { @MainActor in
+        _ = try? await previousWrite?.value
+        try await self.repository.put(self.markers, bucket: "sync", key: "initial")
+      }
+      markerWrite = write
+      do { try await write.value } catch { markers[key] = nil; throw error }
+    }
+    let baseline = markers[key]?.highUID ?? highest
+    let unseen = full.subtracting(known)
+    let batch = Array(unseen.sorted(by: >).prefix(linked ? 64 : 128))
+    var remaining = unseen.count
+    if !batch.isEmpty {
+      try Task.checkCancellation()
+      let messages = try await server.fetch(folder: folder, uidValidity: inventory.uidValidity, uids: batch, includeBody: false)
+      for message in messages {
+        _ = try await cache(message, in: MailLocation(uuid, folder, inventory.uidValidity, message.uid),
+                            body: false, historical: message.uid <= baseline ||
+                              (markers[key]?.linkedAt.map { message.date < $0 } ?? false))
+      }
+      // A vanished message may be absent from FETCH. A later complete inventory reconciles it.
+      remaining -= messages.count
+      if remaining > 0 && !messages.isEmpty { headerBacklogs.insert(key) }
+      else { headerBacklogs.remove(key) }
+      try await list()
+    } else { headerBacklogs.remove(key) }
+
+    let sorted = known.sorted(by: >)
+    let start = min(flagCursor[key] ?? 0, max(0, sorted.count - 1))
+    let end = min(start + (linked ? 32 : 128), sorted.count)
+    flagCursor[key] = end == sorted.count ? 0 : end
+    return FolderSlice(account: account, folder: folder, validity: inventory.uidValidity,
+                       flags: Array(sorted[start..<end]), remaining: remaining)
+  }
+
+  private func maintainFolder(_ slice: FolderSlice) async {
+    let id = slice.account
+    let folder = slice.folder
+    do {
+      try await updateFlagsAndBodies(slice)
+      setSyncIssue(nil, account: id, operation: "cache/" + folder)
+    } catch {
+      setSyncIssue(folder + " · " + error.localizedDescription, account: id, operation: "cache/" + folder)
+    }
+  }
+
+  private func updateFlagsAndBodies(_ slice: FolderSlice) async throws {
+    let account = slice.account, folder = slice.folder
+    guard let uuid = UUID(uuidString: account), !manualSyncRequested,
+          try await !hasPendingMove(account, folder: folder) else { return }
+    let server = try transport(account)
+    let linked = server is any IdentityCheckedMailTransport
+    if !slice.flags.isEmpty {
+      for m in try await server.fetch(folder: folder, uidValidity: slice.validity, uids: slice.flags, includeBody: false) {
+        let location = MailLocation(uuid, folder, slice.validity, m.uid)
+        guard let r = try await repository.byLocation(location) else { continue }
+        if linked, try appleIdentity(r) != AppleMailMessageIdentity(
+          messageID: m.messageID, subject: m.subject, sender: m.sender, date: m.date) {
+          try await repository.forgetMessage(r.id, at: location)
+          _ = try await cache(m, in: location, body: false, historical: true)
+        } else {
+          var references = linked ? m.references : []
+          if r.isConversationSent, !r.isConversationDraft, folderRole(folder, account: account) == "sent",
+             let parent = confirmedReplyParent(wireID: m.messageID, account: uuid) {
+            // A provider can publish its copy before the outbox records the acknowledgement.
+            references.append(parent)
+          }
+          if !references.isEmpty || (m.isDraft != nil && m.isDraft != r.conversationDraftFlag) {
+            try await repository.enrichConversationHeaders(r.id, at: location, references: references,
+                                                           draftFlag: m.isDraft)
+          }
+          if r.read != m.isRead || r.flagged != m.isFlagged {
+            try await repository.updateFlags(r.id, read: m.isRead, flagged: m.isFlagged)
+          }
+        }
+      }
+    }
+    let inbox = folder.caseInsensitiveCompare("INBOX") == .orderedSame
+    let since =
+      inbox ? Int64.min : Int64(Date().addingTimeInterval(-90 * 86400).timeIntervalSince1970)
+    let quota = linked ? 3 : 12
+    var missing = try await repository.missingBodies(account: uuid, folder: folder, since: .min,
+                                                      historical: false, limit: quota)
+    if missing.count < quota {
+      let limit = min(quota - missing.count, linked ? 1 : 4)
+      missing += try await repository.missingBodies(account: uuid, folder: folder, since: since,
+                                                     historical: true, limit: limit)
+    }
+    var hadFailure = false
+    for uid in missing {
+      try Task.checkCancellation()
+      if manualSyncRequested { break }
+      guard let record = try await repository.byLocation(MailLocation(uuid, folder, slice.validity, uid)) else { continue }
+      do { _ = try await hydrate(record) }
+      catch is CancellationError { throw CancellationError() }
+      catch {
+        try await repository.deferArchive(record.id, until: Date().addingTimeInterval(15 * 60))
+        hadFailure = true
+      }
+    }
+    if hadFailure { throw StoreError("A message could not be cached and will be retried.") }
+  }
+  @discardableResult func cache(
+    _ m: RemoteMessage, in location: MailLocation, body: Bool, historical: Bool, id: String = UUID().uuidString
+  ) async throws -> String {
+    var header = MailHeader(
+      to: m.to, cc: m.cc, replyTo: m.replyTo, messageID: m.messageID, references: m.references)
+    let role = folderRole(location.folder, account: location.account.uuidString)
+    if role == "sent" {
+      header.bcc = m.bcc
+    } else if let service = accounts[location.account.uuidString]?.settings.trustedAuthService,
+              !service.isEmpty {
+      header.authenticatedSenderDomain = await Task.detached(priority: .utility) {
+        m.authenticatedSenderDomain(trusting: [service])
+      }.value
+      if header.authenticatedSenderDomain != nil { header.authenticationService = service }
+    }
+    let thread =
+      m.references.first ?? m.messageID ?? "\(location.folder)/\(location.validity)/\(location.uid)"
+    var record = IndexedMessage(
+      id: id, location: location, timestamp: Int64(m.date.timeIntervalSince1970), sender: m.sender,
+      subject: m.subject,
+      snippet: String(m.text.prefix(200)), thread: thread, read: m.isRead, flagged: m.isFlagged,
+      historical: historical, complete: body, header: try JSONEncoder().encode(header))
+    record.archiveExcluded = excludesArchive(location.folder, account: location.account.uuidString)
+    record.isConversationSent = role == "sent"
+    record.conversationDraftFlag = m.isDraft
+    record.isConversationDraft = ["drafts", "outbox"].contains(role) || m.isDraft == true
+    if record.isConversationSent, !record.isConversationDraft {
+      record.localReplyParentID = confirmedReplyParent(wireID: m.messageID, account: location.account)
+    }
+    let encoded =
+      body
+      ? try await Task.detached(priority: .utility) { try PropertyListEncoder().encode(m) }.value
+      : nil
+    let isReceipt = body ? try await stageUnsubscribeReceipt(m, location: location) : false
+    let id = try await repository.upsert(record, body: encoded, text: body ? m.text : "")
+    if body, let row = try await repository.message(id), row.needsRiskBackfill {
+      try await updateCachedRisk(row, message: m)
+    }
+    if body
+      && ["sent", "drafts", "trash", "outbox"].contains(
+        folderRole(location.folder, account: location.account.uuidString)),
+      let row = try await repository.message(id)
+    {
+      let stored = assessment(row)
+      _ = try await repository.finishAnalysis(
+        row, result: JSONEncoder().encode(stored), attention: stored.correction?.attention ?? false,
+        review: stored.correction?.review ?? row.review,
+        riskBand: stored.band(complete: m.bodyIssue == nil), smartTags: [], revision: row.analysisRevision,
+        archive: false)
+    }
+    if body, let key = await contentKey(m),
+      let correction = try await repository.value(
+        Correction.self, bucket: "corrected-" + location.account.uuidString, key: key)
+    {
+      try await applyCorrection(correction, to: id)
+    }
+    if isReceipt { try await consumeUnsubscribeReceipt(m, id: id, location: location) }
+    return id
+  }
+
+  // Direct SMTP uses the draft UUID as the local part of its wire ID. Only a
+  // confirmed same-account Sent copy may use the associated reply instruction.
+  private func confirmedReplyParent(wireID: String?, account: UUID) -> String? {
+    guard let wireID, wireID.first == "<", let at = wireID.firstIndex(of: "@"),
+      let id = UUID(uuidString: String(wireID[wireID.index(after: wireID.startIndex)..<at])),
+      let entry = entries[id.uuidString] ?? entries[id.uuidString.lowercased()], entry.smtpMessageID == wireID,
+      entry.draft.accountID == account.uuidString, [.accepted, .savingCopy, .done].contains(entry.phase)
+    else { return nil }
+    return entry.replyParentMessageID
+  }
+
+  func hydrate(_ r: IndexedMessage) async throws -> RemoteMessage {
+    if let data = try await repository.body(r.id) {
+      return try await Task.detached(priority: .userInitiated) {
+        try PropertyListDecoder().decode(RemoteMessage.self, from: data)
+      }.value
+    }
+    let l = r.location
+    let server = try transport(l.account.uuidString)
+    let m: RemoteMessage
+    if let checked = server as? any IdentityCheckedMailTransport {
+      m = try await checked.fetch(folder: l.folder, uidValidity: l.validity, uid: l.uid,
+                                  includeBody: true, expecting: appleIdentity(r))
+    } else if let fetched = try await server.fetch(
+        folder: l.folder, uidValidity: l.validity, uids: [l.uid], includeBody: true
+      ).first {
+      m = fetched
+    } else {
+      throw StoreError("The server no longer has this message. Refresh the mailbox.")
+    }
+    guard try await repository.message(r.id)?.location == l else {
+      throw StoreError("This message changed while it was loading.")
+    }
+    _ = try await cache(m, in: l, body: true, historical: r.historical)
+    return m
+  }
+}

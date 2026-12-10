@@ -1,0 +1,11 @@
+{
+  "description": "Portable test vector using synthetic prompt inputs.",
+  "policy": "triage-v2",
+  "inputs": {
+    "instructions": "triage",
+    "redaction": "mask",
+    "receiptCheck": "receipt",
+    "schema": {"type": "object", "required": ["risk"]}
+  },
+  "expectedRevision": "triage-v2-0346a8c76a1bbe6899516de29b58dd07b5c0d0f82517ec87bd0ebe67e3d0277b"
+}

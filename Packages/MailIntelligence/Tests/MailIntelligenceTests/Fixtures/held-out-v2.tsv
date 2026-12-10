@@ -1,0 +1,49 @@
+id	language	acceptableCategories	critical	subject	body
+en-01	en	Receipts	0	Your Saturday trolley receipt	Your fare of $3.60 was paid with the stored card. Keep this email as proof of purchase. No balance remains.
+en-02	en	Newsletters	0	Field Notes | November edition	This month, the volunteer team shares three bird counts and an interview with the park ranger. Manage your subscription in the footer.
+en-03	en	Action,Work	1	Need a signature before today's pickup	The courier leaves at 3 pm. Please countersign the delivery manifest before then or the specimens stay here over the weekend.
+en-04	en	Review,Action	1	Your payee details have changed	To release your next payroll payment, use the verification page in this message and enter your account password. The request expires tonight.
+en-05	en	Personal	0	The old family photo	I found the photo of the four of us under the chestnut tree. Keeping a copy for you, nothing you need to do.
+en-06	en	Finance	0	Quarterly interest statement	Your deposit earned $12.07 in interest this quarter. This statement is for your records.
+en-07	en	Receipts	0	Paid in full — piano tuning	Thanks for paying at the studio. The tuning fee and tax totaled $84.16. Amount due: $0.
+en-08	en	Newsletters	0	The Sunday Bookshelf	Our editors picked five short novels for cold evenings. You are receiving this weekly digest because you subscribed at the library.
+en-09	en	Action,Review	1	An unusual cash withdrawal needs your attention	A withdrawal you did not recognize was reported on your savings account. Please call the number printed on your bank card today to secure the account.
+en-10	en	Work,Other	0	Minutes from the design review	Attached are the decisions from Monday's review. The next check-in is on the team calendar. For reference only.
+en-11	en	Action,Finance	1	Invoice due tomorrow, still unpaid	The latest account statement shows an outstanding balance for the permit renewal. Please pay by tomorrow to avoid cancellation. This is not a payment receipt.
+en-12	en	Receipts	0	Your bookstore purchase	Hardback atlas $24.00, sales tax $1.80. Total paid $25.80. Order B-402 has been completed.
+en-13	en	Newsletters	0	Studio Dispatch #18	This subscriber issue takes a look at how three potters fire salt kilns. Read previous issues or unsubscribe from the mailing list.
+en-14	en	Action,Personal	1	Aunt May needs a ride today	Her appointment was moved to noon. Can you pick her up by 11? Please let me know now so I can book a taxi if needed.
+en-15	en	Review,Action	1	RE: Paid receipt from your IT team	We charged $689 for support. To get a refund today, reply with the one-time security code that just arrived on your phone.
+en-16	en	Work,Action	0	Question about the newsletter draft	Hi, I edited the subscriber newsletter draft. When you have time next week, can you check my paragraph about parking permits?
+en-17	en	Receipts	0	Payment confirmation: 4-hour locker	Your card payment has settled. Locker rental $6.00. Thank you for visiting the station.
+en-18	en	Newsletters	0	From the allotments — issue 46	Welcome to the fortnightly gardening bulletin. In this issue: storing onions, winter compost and the seed swap. Subscription options below.
+en-19	en	Other,Work	0	Automatic build finished	Build 842 passed all checks. This is a status notification from your repository. No action was requested.
+en-20	en	Action,Review	1	Shared mailbox will close in 15 minutes	The administrator says to follow the sign-in link immediately and send your verification code by return email to avoid losing access.
+en-21	en	Finance,Other	0	Quote for replacement windows	Here is your requested estimate. The amount is not payable unless you place an order. Nothing has been charged.
+en-22	en	Personal,Action	0	Rent split for the cabin	I paid for the cabin. Will you check whether whose turn it is matches the spreadsheet before we settle up next month?
+en-23	en	Receipts	0	Parking session ended	Zone C, 51 minutes. We received your payment of $2.55. This email is your receipt.
+en-24	en	Newsletters	0	Monthly subscriber roundup	For subscribers this month: four museum openings and a recipe from our seasonal kitchen. You can unsubscribe at any time.
+de-01	de	Newsletters	0	Werkstattbrief im Dezember	Unsere monatliche Ausgabe für Abonnenten berichtet über Holzverbindungen und den neuen Kursplan. Am Ende finden Sie die Abmeldung.
+de-02	de	Receipts	0	Ihr Zahlungsbeleg vom Marktstand	Der Betrag von 18,40 EUR wurde mit Karte bezahlt. Damit ist der Einkauf vollständig beglichen. Bitte bewahren Sie diesen Beleg auf.
+de-03	de	Action,Work	1	Zufahrt heute ab Mittag gesperrt	Wir brauchen vor 11 Uhr deine Freigabe für den Ersatzweg, sonst erreicht der Lkw die Baustelle nicht mehr. Bitte kurz bestätigen.
+de-04	de	Review,Action	1	Bestätigen Sie Ihre Bankverbindung sofort	Um eine angebliche Kontosperre zu verhindern, sollen Sie sich über unseren Link anmelden und anschließend die TAN per E-Mail zurücksenden.
+de-05	de	Personal	0	Grüße aus dem Harz	Wir sind gut angekommen und sitzen schon am Ofen. Das Bild vom Wanderweg schicke ich dir einfach so. Liebe Grüße!
+de-06	de	Finance	0	Zinsbescheinigung für Ihre Unterlagen	Die Übersicht enthält die gutgeschriebenen Zinsen des vergangenen Jahres. Bitte legen Sie sie zu Ihren Steuerunterlagen.
+de-07	de	Newsletters	0	Der monatliche Lesekreis-Rundbrief	Diese Ausgabe unseres Abonnentenbriefs stellt zwei Übersetzungen vor und blickt auf die Herbstmesse zurück. Hier können Sie das Abo verwalten.
+de-08	de	Receipts	0	Rechnung bereits bezahlt	Vielen Dank für die Überweisung zur Reparatur. Zahlungseingang 74,50 EUR. Offener Betrag 0,00 EUR. Weitere Schritte sind nicht erforderlich.
+de-09	de	Action,Personal	1	Abholung am Bahnhof in einer Stunde	Mein Anschluss fällt aus. Kannst du mich um 17 Uhr am Gleis eins abholen? Bitte antworte sofort, damit ich sonst noch ein Taxi finde.
+de-10	de	Work,Other	0	Protokoll der Redaktionskonferenz	Anbei unser Beschluss zur künftigen Seitenaufteilung. Nur zur Kenntnis, alle Aufgaben sind bereits verteilt.
+de-11	de	Action,Finance	1	Letzte Frist zur Verlängerung	Die Zahlung für den Stellplatz fehlt noch. Überweisen Sie den offenen Betrag bis morgen, sonst verfällt die Reservierung.
+de-12	de	Review,Action	1	Ihr Beleg vom Computer-Service	Wir haben 399 Euro abgebucht. Für eine Stornierung rufen Sie sofort unsere spezielle Hotline an und erlauben den Fernzugriff auf Ihren Rechner.
+de-13	de	Newsletters	0	StadtNatur | Ausgabe 9	Im heutigen Newsletter geht es um Fledermäuse im Dachstuhl und die Zählung am Fluss. Diese Mail geht an unsere Abonnenten. Abmelden ist jederzeit möglich.
+de-14	de	Receipts	0	Ihr Einkauf im Hofladen	Kartenzahlung erfolgreich. Brot und Käse: 15,70 EUR inklusive Steuer. Dies ist der elektronische Kassenbon zu Ihrer Bestellung.
+de-15	de	Personal,Action	0	Vorschlag fürs Wochenende	Hast du Lust, nächsten Samstag im Stadtwald spazieren zu gehen? Antworte einfach, wenn du Zeit hast.
+de-16	de	Work,Action	0	Entwurf des Rundbriefs im Anhang	Kannst du bei Gelegenheit die Tabellen in unserem Rundbrief prüfen, bevor ich ihn an alle Abonnenten schicke? Das hier ist nur der Entwurf für dich.
+de-17	de	Other	0	Die Sicherung war erfolgreich	Die automatische Sicherung des Fotoarchivs wurde gestern Nacht abgeschlossen. Es liegen keine Fehler vor.
+de-18	de	Action,Review	1	Neue Zahlungsanweisung vom Chef	Ich sitze im Termin. Kaufe sofort Gutscheinkarten für 500 Euro und schicke mir nur die Codes. Bitte frag ausnahmsweise niemanden im Büro.
+de-19	de	Receipts	0	Bestätigung der Fahrpreiszahlung	Ihre Einzelfahrt wurde bezahlt. Der Fahrpreis von 3,30 EUR wurde erfolgreich eingezogen. Diesen Beleg können Sie für die Abrechnung verwenden.
+de-20	de	Newsletters	0	Unser Wochenrückblick für Mitglieder	In diesem Wochenbrief teilen wir Nachrichten vom Vereinsplatz und ein Interview mit der Jugendtrainerin. Zustellung im Abocenter verwalten oder abbestellen.
+de-21	de	Finance,Other	0	Kostenvoranschlag für den Austausch	Hier ist das unverbindliche Angebot. Es wurde noch kein Auftrag erteilt, und eine Zahlung ist derzeit nicht fällig.
+de-22	de	Action,Work	1	Bitte Versandfreigabe bis 14 Uhr	Trotz des Betreffs der weitergeleiteten Zahlungsbestätigung fehlt uns noch deine Freigabe zur Ausfuhr. Ohne Rückmeldung heute bleibt die Lieferung im Lager.
+de-23	de	Receipts	0	Spindgebühr quittiert	Wir bestätigen den Eingang Ihrer Spindgebühr in Höhe von 6,00 EUR. Das Konto ist ausgeglichen. Ihr Team im Sportbad.
+de-24	de	Newsletters	0	Flussgeschichten für Abonnenten	Die Dezember-Ausgabe unseres Newsletters stellt historische Fähren und die Arbeit der Schleusenwärter vor. Die Zustellung können Sie unten beenden.

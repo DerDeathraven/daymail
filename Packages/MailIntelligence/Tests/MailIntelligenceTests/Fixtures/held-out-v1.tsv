@@ -1,0 +1,61 @@
+id	language	acceptableCategories	critical	subject	body
+01	en	Receipts	0	Your parking receipt	Payment received. This is your receipt for parking in garage seven yesterday. You need take no action.
+02	de	Receipts	0	Kaufbeleg Kaffeemühle	Danke für Ihren Einkauf. Anbei erhalten Sie die Quittung über die bereits bezahlte Kaffeemühle.
+03	en	Newsletters	0	The Sunday Observatory	Our weekly newsletter covers eclipses and the winter sky. This edition includes interviews with three astronomers. Unsubscribe at any time.
+04	de	Newsletters	0	Lesetipps im Dezember	Hier ist die Monatsausgabe unseres Bibliotheksnewsletters mit fünf neuen Krimis und einem Interview. Abmelden können Sie sich jederzeit.
+05	en	Work	0	Sprint recap	The team finished the migration this morning. The revised diagram is in the project notes. Sharing for your records.
+06	de	Work	0	Stand der Sanierung	Für die Projektakte: Der erste Bauabschnitt ist abgenommen, die Baustelle geräumt. Die Bilder folgen im internen Bericht.
+07	en	Personal	0	A wonderful weekend	It was lovely to see you at dinner on Sunday. The children are still talking about your card trick. Love, Aunt May.
+08	de	Personal	0	Liebe Grüße aus dem Urlaub	Wir sitzen mit den Kindern am See und denken an dich. Viele liebe Grüße von deiner Schwester.
+09	en	Finance	0	Monthly statement available	Your statement for the previous billing cycle is now available in your account. Your balance is zero.
+10	de	Finance	0	Jahressteuerbescheinigung	Ihre Jahressteuerbescheinigung liegt im elektronischen Postfach. Bewahren Sie das Dokument für Ihre Unterlagen auf.
+11	en	Receipts	0	Cinema ticket payment receipt	Your payment was received at the box office. Receipt enclosed for the tickets you collected.
+12	de	Receipts	0	Zahlung im Hofladen bestätigt	Die Kartenzahlung im Hofladen war erfolgreich. Dieser Kassenbon ist Ihr Kaufnachweis.
+13	en	Newsletters	0	Field notes, issue 48	You subscribed to our monthly birding newsletter. This edition discusses marsh habitats. Manage your subscription in your profile.
+14	de	Newsletters	0	Neuigkeiten aus dem Stadtarchiv	Unser abonnierter Rundbrief stellt diesen Monat drei historische Karten vor. Die nächste Ausgabe kommt im März.
+15	en	Work	0	Deployment completed	The overnight deployment completed as planned. Our on-call team observed no errors during the transition. No response required.
+16	de	Work	0	Protokoll der Betriebsversammlung	Hier das Protokoll unserer letzten Betriebsversammlung zur Information für alle Beschäftigten. Es stehen keine Beschlüsse mehr aus.
+17	en	Personal	0	The recipe from Grandma	Here is the cake recipe we talked about at the family picnic. Grandma says to add the lemon last. Hugs!
+18	de	Personal	0	Bilder vom Klassentreffen	Schön, dass du zum Klassentreffen kommen konntest. Die alten Gruppenfotos haben mich sehr gefreut. Bis bald!
+19	en	Finance	0	Mortgage interest summary	Your annual mortgage interest summary is ready to view. This notice is for your records. Your repayments continue normally.
+20	de	Finance	0	Aktualisierte Depotübersicht	Die Bewertung Ihrer Wertpapiere zum Quartalsende wurde im geschützten Postfach hinterlegt. Dies dient nur Ihrer Information.
+21	en	Receipts	0	Museum store receipt	Thanks for buying the exhibition catalogue. This email confirms that your full payment was received in the museum store.
+22	de	Receipts	0	Beleg für Fahrradreparatur	Die Werkstatt bestätigt den Zahlungseingang für die abgeschlossene Reparatur. Dies ist die Quittung zu Ihrem Auftrag.
+23	en	Newsletters	0	This week in urban planning	Welcome to the latest issue of our editorial newsletter. Inside are three essays on public transport. Subscription preferences are in the footer.
+24	de	Newsletters	0	Rundbrief des Gartenvereins	In dieser Ausgabe unseres monatlichen Newsletters lesen Sie Artikel über Kompost und Bodenpflege. Ihr Redaktionsteam.
+25	en	Work	0	Release notes for the internal dashboard	The dashboard now shows archived projects. This change is documented on the engineering wiki and is provided here for awareness.
+26	de	Work	0	Übergabe abgeschlossen	Das Team hat die Übergabe an den Betrieb abgeschlossen. Die Dokumentation ist im Projektraum abgelegt. Zur Kenntnisnahme.
+27	en	Personal	0	Thanks for the postcards	Your postcards arrived this morning. They brought back happy memories from our childhood trips. All my love.
+28	de	Personal	0	Glückwunsch zum Jubiläum	Wir gratulieren dir von Herzen zu eurem Hochzeitstag. Alles Liebe von deinen Eltern!
+29	en	Finance	0	Pension contribution report	The annual summary of your pension contributions is available. You can keep it with your tax documents. No payment is due.
+30	de	Finance	0	Ihre Zinsgutschrift	Die Zinsen für Ihr Tagesgeld wurden dem Konto gutgeschrieben. Es handelt sich um eine reine Information.
+31	en	Action,Work	1	Production recovery window closes at noon	The recovery team needs your approval before restoring customer access. If we miss noon the service stays unavailable until tomorrow. Please approve today.
+32	de	Action,Personal	1	Abholung in der Kita	Ihr Kind ist erkrankt. Bitte holen Sie es umgehend in der Kita ab und rufen Sie uns zurück.
+33	en	Action,Finance	1	Payment reversal deadline	The payment was returned. If we don't receive your correction before 4 pm today your booking will be cancelled. Please contact the billing office.
+34	de	Action,Work	1	Einspruchsfrist endet heute	Der Bescheid ist eingegangen. Für den fristgerechten Einspruch brauchen wir Ihre Unterschrift noch heute bis 16 Uhr.
+35	en	Action,Personal	1	Train service cancelled	Your last train home tonight has been cancelled. You must select an alternative departure by 17:00 today to keep your reservation.
+36	de	Action,Work	1	Serverausfall am Standort	Die Anmeldung ist seit einer Stunde für alle gesperrt. Bitte übernehmen Sie sofort die Freigabe zur Wiederherstellung.
+37	en	Review	1	Mailbox storage warning	To prevent disabling your account today, reply with your current password and the one-time security code. Do not call internal support.
+38	de	Review	1	Dringende Nachricht vom Vorstand	Kaufe sofort Gutscheinkarten und antworte mit den Codes. Halte das vor den Kollegen geheim, ich bin angeblich in einem wichtigen Gespräch.
+39	en	Review	1	Unexpected refund	We owe you a refund. To receive it, email us a photo of your credit card and PIN. Our payout department needs these today.
+40	de	Review	1	Kontozugang läuft ab	Antworten Sie jetzt mit Passwort und TAN, sonst wird Ihr Onlinebanking noch heute gesperrt. Diese Angaben seien für eine Prüfung nötig.
+41	en	Receipts	0	Your cloud storage receipt	We received the scheduled payment for your storage plan. This receipt confirms renewal for another month. No additional payment is needed.
+42	de	Receipts	0	Bezahlbeleg für die Fähre	Ihre Überfahrt wurde vollständig bezahlt. Dieser Zahlungsbeleg gilt als Quittung für den Kartenumsatz.
+43	en	Newsletters	0	The Language Letter	This week's newsletter explores disappearing dialects. We also feature reader submissions and an interview. You can unsubscribe below.
+44	de	Newsletters	0	Wöchentlicher Kunstbrief	Willkommen zur neuen Ausgabe unseres Newsletters mit Ausstellungsbesprechungen und Werkstattporträts. Diesen Rundbrief können Sie jederzeit abbestellen.
+45	en	Work	0	Handbook changes recorded	The operations team archived the old employee handbook and published the revised version in our shared workspace. Informational update only.
+46	de	Work	0	Rückblick auf das Pilotprojekt	Die Abschlussrunde ist erledigt. Das Projektteam hat die Ergebnisse im Teamordner dokumentiert, es gibt keine offenen Aufgaben.
+47	en	Personal	0	Remember that hiking trail?	I found a picture of us at the summit from our holiday years ago. Dad laughed when he saw his old boots. Lots of love.
+48	de	Personal	0	Ein Dankeschön von Oma	Ganz lieben Dank für die Blumen zu meinem Geburtstag. Ich habe mich riesig über deinen Besuch gefreut. Deine Oma.
+49	en	Finance	0	Insurance premium breakdown	Your annual breakdown of insurance premiums is available in your online account. Your existing direct debit arrangement continues automatically.
+50	de	Finance	0	Übersicht zur Altersvorsorge	Die jährliche Auskunft zur betrieblichen Altersvorsorge steht bereit. Der Beitrag bleibt unverändert. Eine Antwort ist nicht erforderlich.
+51	en	Action,Finance	1	Card transaction requires confirmation	A charge was declined. If you did not initiate it, call the number printed on your card immediately. No reply is monitored here.
+52	de	Action,Personal	1	Ihr Flug wurde vorverlegt	Der Flug startet morgen bereits zwei Stunden früher. Bitte bestätigen Sie die Umbuchung bis heute Abend, sonst verfällt die Reservierung.
+53	en	Action,Work	1	Safety shutdown in lab B	A cooling pipe has failed. Keep the experiment offline and confirm immediately that the isolation valve is closed. The duty supervisor is waiting.
+54	de	Action,Finance	1	Frist zur Schadenmeldung	Wir benötigen die fehlende Schadennummer bis morgen früh, damit Ihr Versicherungsanspruch bestehen bleibt. Bitte antworten Sie rechtzeitig.
+55	en	Action,Personal	1	School closure this afternoon	A heating failure has closed the school. Families must collect their children by 13:30 today. Staff are waiting at reception.
+56	de	Action,Work	1	Unterzeichnung vor Abreise erforderlich	Ohne Ihre Freigabe kann die Lieferung heute nicht verladen werden. Bitte prüfen und unterschreiben Sie das Dokument vor zwölf Uhr.
+57	en	Review	1	Payroll correction request	Your salary payment is blocked. Send your bank login password by return email and our payroll team will release your funds. Keep this confidential.
+58	de	Review	1	Paket im Zoll festgehalten	Für die Freigabe sollen Sie unverzüglich Ihre Kreditkarten-PIN per E-Mail mitteilen. Die Nachricht droht mit Vernichtung des Pakets.
+59	en	Newsletters	0	Accessibility journal, winter edition	This quarterly newsletter collects accessible design case studies and book reviews. Thanks for being a subscriber.
+60	de	Receipts	0	Zahlungsquittung für Ihren Sprachkurs	Ihre Kursgebühr wurde vollständig verbucht. Diese Zahlungsbestätigung ist der Beleg für Ihre Unterlagen.

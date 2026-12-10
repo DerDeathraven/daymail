@@ -1,0 +1,698 @@
+import SwiftUI
+import DaymailBridge
+
+struct Workspace: View {
+    @EnvironmentObject private var client: MailClient
+    @EnvironmentObject private var desk: Desk
+    @State private var selection: String?
+    @FocusState private var searchFocused: Bool
+    @State private var openedAccounts: Set<String> = []
+    @State private var showingSync = false
+
+    var body: some View {
+        NavigationSplitView {
+            VStack(spacing: 0) {
+                List(selection: $desk.location) {
+                    Section("Mailboxes") {
+                        ForEach([Destination.mail(.attention), .mail(.inbox), .mail(.review), .mail(.flagged), .mail(.annoyance), .mail(.drafts), .mail(.outbox)], id: \.self) { item in
+                            Label(item.title, systemImage: item.symbol).tag(item)
+                        }
+                    }
+                    Section("Risk filters") {
+                        ForEach(Destination.riskFilters, id: \.self) { item in
+                            Label {
+                                Text(item.title)
+                            } icon: {
+                                Image(systemName: item.symbol).foregroundStyle(item.riskBand?.tint ?? Color.accentColor)
+                            }
+                            .tag(item)
+                        }
+                    }
+                    Section("Smart Tags") {
+                        ForEach(MailSmartTag.allCases, id: \.self) { tag in
+                            Label(tag.title, systemImage: tag.symbol).tag(Destination.mail(.smartTag(tag)))
+                        }
+                    }
+                    Section("Workspace") {
+                        ForEach([Destination.chat, .rules, .activity], id: \.self) { item in
+                            Label(item.title, systemImage: item.symbol).tag(item)
+                        }
+                    }
+                    Section("Accounts") {
+                        ForEach(client.state.accounts) { account in
+                            accountRows(account)
+                        }
+                        Menu {
+                            Button("Use Apple Mail Accounts…") { desk.sheet = .appleMailAccounts }
+                            Button("Add IMAP Account…") { desk.sheet = .account(AccountSettings()) }
+                        } label: { Label("Add Account", systemImage: "plus") }
+                            .menuStyle(.borderlessButton)
+                    }
+                }
+                Divider()
+                if let id = desk.unsubscribeFeedbackMessageID,
+                   let job = client.state.unsubscribeJobs.first(where: { $0.messageID == id }) {
+                    HStack(alignment: .top, spacing: 4) {
+                        Button {
+                            desk.sheet = .annoyanceList(sender: nil)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(job.statusTitle).font(.caption.weight(.medium))
+                                Text(verbatim: job.ruleValue).font(.caption).foregroundStyle(.secondary)
+                            }.lineLimit(1)
+                        }.buttonStyle(.plain)
+                        .help("Show unsubscribe requests in your Annoyance List")
+                        Spacer(minLength: 0)
+                        Button { desk.unsubscribeFeedbackMessageID = nil } label: {
+                            Label("Dismiss unsubscribe status", systemImage: "xmark")
+                        }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.caption)
+                    }.padding(.horizontal, 12).padding(.vertical, 8)
+                    Divider()
+                }
+                HStack(spacing: 8) {
+                    Button { showingSync.toggle() } label: {
+                        HStack(spacing: 7) {
+                            if desk.syncing || client.state.busy {
+                                ProgressView().controlSize(.mini)
+                            } else if client.state.accountSync.values.contains(where: { $0.issue != nil }) {
+                                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                            } else {
+                                Image(systemName: "tray.and.arrow.down")
+                            }
+                            Text(client.state.syncProgress ?? (client.state.status.isEmpty ? "Mail Sync" : client.state.status))
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.up").font(.caption2)
+                        }.font(.caption).foregroundStyle(.secondary).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(client.state.accounts.isEmpty)
+                    .help("Show sync status for each account")
+                    .accessibilityLabel("Mail sync status")
+                    .accessibilityValue(client.state.syncProgress ?? client.state.status)
+                    .popover(isPresented: $showingSync) { MailSyncDetails(client: client) }
+                    SettingsLink { Image(systemName: "gearshape") }.buttonStyle(.borderless).help("Settings")
+                }.padding(12)
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 198, max: 260)
+        } detail: {
+            Group {
+                if desk.starting {
+                    ProgressView("Opening Daymail…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    switch desk.location {
+                    case .mail(let scope):
+                        if scope != .annoyance && client.state.accounts.isEmpty && client.state.messages.isEmpty {
+                            ContentUnavailableView {
+                                Label("Connect your first mailbox", systemImage: "tray.and.arrow.down")
+                            } description: {
+                                Text("Read and organize mail from the accounts already signed in on this Mac.")
+                            } actions: {
+                                Button("Use Apple Mail Accounts…") { desk.sheet = .appleMailAccounts }
+                                    .buttonStyle(.borderedProminent).accessibilityIdentifier("onboarding.appleMail")
+                                Button("Add IMAP Account…") { desk.sheet = .account(AccountSettings()) }
+                                    .accessibilityIdentifier("onboarding.addAccount")
+                            }
+                        } else if scope == .drafts || scope == .outbox {
+                            DraftList(isOutbox: scope == .outbox)
+                        } else {
+                            HSplitView {
+                                VStack(spacing: 0) {
+                                    HStack {
+                                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                                        TextField("Search \(desk.locationTitle)", text: $desk.search)
+                                            .textFieldStyle(.plain).focused($searchFocused)
+                                            .help("Search text, from:sender, after:YYYY-MM-DD, or before:YYYY-MM-DD")
+                                        if !desk.search.isEmpty {
+                                            Button { desk.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search")
+                                        }
+                                    }.padding(11)
+                                    MailListControls()
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 11).padding(.bottom, 8)
+                                    serverSearchLink(scope)
+                                    Divider()
+                                    MessageList(selection: $selection, scope: scope)
+                                }.frame(minWidth: 250, idealWidth: 310, maxWidth: 440)
+                                if let selected = client.state.selected, let row = selectedMailboxRow,
+                                   selected.id == row.id || selected.listSelectionID == row.listSelectionID {
+                                    Reader(message: selected)
+                                        .frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
+                                } else {
+                                    ContentUnavailableView("Select a message", systemImage: "envelope.open")
+                                        .frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
+                                }
+                            }
+                        }
+                    case .chat: MailChat(open: { id in desk.location = .citedMessage(id) })
+                    case .citedMessage(let id):
+                        VStack(alignment: .leading, spacing: 0) {
+                            Button("Back to Ask Mail", systemImage: "chevron.left") { desk.location = .chat }
+                                .buttonStyle(.link).padding()
+                            Divider()
+                            if let message = client.state.selected, message.id == id { Reader(message: message) }
+                            else { ContentUnavailableView("Opening source message", systemImage: "envelope.open") }
+                        }.task(id: id) { await desk.run(.open(id)) }
+                    case .rules: RulesView()
+                    case .activity: ActivityView()
+                    }
+                }
+            }
+            .navigationTitle(desk.locationTitle)
+            .toolbar {
+                ToolbarItemGroup {
+                    if desk.location == .mail(.annoyance) {
+                        Button("Manage Senders…", systemImage: "person.2") { desk.sheet = .annoyanceList(sender: nil) }
+                            .labelStyle(.titleAndIcon)
+                            .help("Manage Annoyance List senders and company domains")
+                            .accessibilityIdentifier("annoyance.manage")
+                    }
+                    Button { Task { await desk.sync() } } label: { Label("Get Mail", systemImage: "arrow.triangle.2.circlepath") }
+                        .disabled(desk.syncing || client.state.accounts.isEmpty).help("Get Mail")
+                    Button { desk.compose() } label: { Label("New Message", systemImage: "square.and.pencil") }
+                        .help("New Message (⌘N)")
+                }
+            }
+        }
+        .task {
+            if desk.starting {
+                await desk.run(.start)
+                desk.starting = false
+                await desk.refreshList()
+            }
+        }
+        .task(id: searchKey) {
+            guard !desk.starting else { return }
+            if !desk.search.isEmpty {
+                do { try await Task.sleep(for: .milliseconds(210)) } catch { return }
+            }
+            let previousSelection = selection
+            await desk.refreshList()
+            // A new filter can expose a different matching member of the same selected row.
+            guard !Task.isCancelled, selection == previousSelection,
+                  let row = selectedMailboxRow, let displayed = client.state.selected,
+                  displayed.listSelectionID == row.listSelectionID, displayed.id != row.id else { return }
+            await desk.run(.open(row.id))
+        }
+        .onChange(of: selection) { _, _ in
+            if let row = selectedMailboxRow { Task { await desk.run(.open(row.id)) } }
+        }
+        .onChange(of: desk.location) { old, new in
+            if !old.isGlobalMailView || !new.isGlobalMailView {
+                desk.search = ""
+                selection = nil
+            }
+        }
+        .onChange(of: selectedMailboxRow == nil) { _, isMissing in
+            if isMissing, selection != nil {
+                selection = client.state.messages.first { $0.id == client.state.selected?.id }?.listSelectionID
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .focusMailSearch)) { _ in
+            if case .mail = desk.location {} else { desk.location = .mail(.inbox) }
+            Task { @MainActor in searchFocused = true }
+        }
+        .sheet(item: $desk.sheet) { item in
+            switch item {
+            case .compose(let draft): Composer(draft: draft)
+            case .account(let account): AccountEditor(settings: account)
+            case .appleMailAccounts: AppleMailAccountPicker()
+            case .folder(let id): NewFolderForm(accountID: id)
+            case .rule(let rule): RuleEditor(rule: rule)
+            case .correct(let message): CorrectionForm(message: message)
+            case .annoyanceList(let sender): AnnoyanceListEditor(sender: sender)
+            }
+        }
+        .alert("Daymail", isPresented: Binding(get: { desk.failure != nil }, set: { if !$0 { desk.failure = nil } })) {
+            Button("OK") { desk.failure = nil }
+        } message: { Text(desk.failure ?? "") }
+    }
+
+    @ViewBuilder private func accountRows(_ account: AccountMailbox) -> some View {
+        let name = account.settings.name.isEmpty ? account.settings.address : account.settings.name
+        let expanded = openedAccounts.contains(account.id)
+        HStack(spacing: 6) {
+            Button {
+                if expanded { openedAccounts.remove(account.id) } else { openedAccounts.insert(account.id) }
+            } label: {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 14, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(expanded ? "Hide folders for " + name : "Show folders for " + name)
+            .help(expanded ? "Hide folders" : "Show folders")
+            Label(name, systemImage: "at")
+        }
+        .contentShape(Rectangle())
+        .tag(Destination.mail(.accountInbox(accountID: account.id)))
+        .accessibilityIdentifier("inbox.account." + account.id)
+        .help(account.settings.address)
+        .contextMenu { Button("Account Settings…") { desk.sheet = .account(account.settings) } }
+        if expanded {
+            ForEach(account.folders, id: \.self) { path in
+                Label(path, systemImage: "folder").padding(.leading, 20)
+                    .tag(Destination.mail(.folder(accountID: account.id, path: path)))
+            }
+            Button("New Folder…", systemImage: "folder.badge.plus") { desk.sheet = .folder(account.id) }
+                .buttonStyle(.plain).padding(.leading, 20)
+        }
+    }
+
+    @ViewBuilder private func serverSearchLink(_ scope: MailScope) -> some View {
+        let terms = desk.search.split(whereSeparator: \.isWhitespace)
+        if supportsServerSearch(scope), !terms.isEmpty,
+           !terms.contains(where: { $0.hasPrefix("from:") || $0.hasPrefix("after:") || $0.hasPrefix("before:") }) {
+            Button("Search connected mailboxes", systemImage: "magnifyingglass") {
+                let requested = searchKey
+                Task {
+                    await desk.refreshList()
+                    if requested == searchKey { await desk.run(.searchServer) }
+                }
+            }
+            .buttonStyle(.link)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.bottom, 8)
+            if let note = client.state.connectedSearchNote {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.bottom, 8)
+            }
+        }
+    }
+
+    private func supportsServerSearch(_ scope: MailScope) -> Bool {
+        switch scope {
+        case .all, .inbox, .accountInbox, .folder, .safeMail, .suspiciousMail, .scamMail: true
+        default: false
+        }
+    }
+
+    private struct SearchKey: Equatable {
+        let location: Destination
+        let query: String
+        let risk: TriageBand?
+        let sort: MailListSort
+    }
+
+    private var searchKey: SearchKey {
+        SearchKey(location: desk.location, query: desk.search, risk: desk.activeRisk, sort: desk.sortOrder)
+    }
+
+    private var selectedMailboxRow: MessageItem? {
+        guard let selection else { return nil }
+        return client.state.messages.first { $0.listSelectionID == selection }
+    }
+}
+
+private extension MessageItem {
+    var listSelectionID: String { conversationID.isEmpty ? id : conversationID }
+}
+
+struct MailSyncDetails: View {
+    @ObservedObject var client: MailClient
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Mail Sync").font(.headline)
+            if let progress = client.state.syncProgress {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(progress)
+                }.font(.callout)
+            }
+            ViewThatFits(in: .vertical) {
+                accounts
+                ScrollView { accounts }
+            }
+        }
+        .padding(16)
+        .frame(width: 320)
+        .frame(maxHeight: 420)
+    }
+
+    private var accounts: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(client.state.accounts) { account in
+                let sync = client.state.accountSync[account.id] ?? AccountSyncStatus()
+                Divider()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(account.settings.name.isEmpty ? account.settings.address : account.settings.name)
+                        .font(.subheadline.weight(.semibold))
+                    if !account.settings.name.isEmpty && client.state.accounts.contains(where: {
+                        $0.id != account.id && $0.settings.name == account.settings.name
+                    }) {
+                        Text(account.settings.address).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(sync.inboxCheckSummary).font(.caption).foregroundStyle(.secondary)
+                    if let remaining = sync.headerImportSummary {
+                        Text(remaining).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let issue = sync.issue {
+                        Label(issue, systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                    }
+                }.accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension AccountSyncStatus {
+    var headerImportSummary: String? {
+        guard let count = remainingInboxHeaders, count > 0 else { return nil }
+        return count == 1 ? "1 header left to import" : count.formatted() + " headers left to import"
+    }
+
+    var inboxCheckSummary: String {
+        guard let lastInboxCheck else {
+            return issue == nil ? "Waiting for first inbox check" : "No successful inbox check yet"
+        }
+        return "Inbox checked " + lastInboxCheck.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+struct MailListControls: View {
+    @EnvironmentObject private var desk: Desk
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { menus }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 5) { menus }
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .controlSize(.small)
+    }
+
+    @ViewBuilder private var menus: some View {
+        let riskName = desk.activeRisk?.filterTitle ?? "All risks"
+        Menu {
+            Picker("Risk", selection: $desk.activeRisk) {
+                Text("All risks").tag(nil as TriageBand?)
+                ForEach(Destination.riskFilters.compactMap(\.riskBand), id: \.self) { band in
+                    Label(band.filterTitle, systemImage: band.symbol).tag(Optional(band))
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            menuLabel(riskName, symbol: desk.activeRisk?.symbol ?? "line.3.horizontal.decrease")
+        }
+        .help("Filter by risk · " + riskName)
+        .accessibilityLabel("Filter by risk").accessibilityValue(riskName)
+        .accessibilityIdentifier("inbox.risk")
+
+        Menu {
+            Picker("Sort", selection: $desk.sortOrder) {
+                ForEach(MailListSort.allCases, id: \.self) { sort in
+                    Text(sort.title).tag(sort)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            menuLabel(desk.sortOrder.title, symbol: "arrow.up.arrow.down")
+        }
+        .help("Sort messages · " + desk.sortOrder.title)
+        .accessibilityLabel("Sort messages").accessibilityValue(desk.sortOrder.title)
+        .accessibilityIdentifier("inbox.sort")
+    }
+
+    private func menuLabel(_ name: String, symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+            Text(name)
+            Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
+        }
+        .font(.caption).foregroundStyle(.primary).lineLimit(1)
+        .padding(.horizontal, 6).padding(.vertical, 3)
+        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle())
+    }
+}
+
+private extension TriageBand {
+    var filterTitle: String {
+        switch self {
+        case .safe: "Safe"
+        case .suspicious: "Suspicious"
+        case .scam: "Obvious Scam"
+        }
+    }
+}
+
+private extension MailListSort {
+    var title: String {
+        switch self {
+        case .newest: "Newest first"
+        case .oldest: "Oldest first"
+        case .importantFirst: "Important first"
+        }
+    }
+}
+
+struct MessageListSection: Identifiable {
+    enum ID: Hashable {
+        case day(Date), important, other
+    }
+    let id: ID
+    var messages: [MessageItem]
+
+    var title: String {
+        switch id {
+        case .important: return String(localized: "Important")
+        case .other: return String(localized: "Other mail")
+        case .day(let date):
+            let calendar = Calendar.autoupdatingCurrent
+            if calendar.isDateInToday(date) { return String(localized: "Today") }
+            if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
+            if calendar.isDate(date, equalTo: .now, toGranularity: .year) {
+                return date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+            }
+            return date.formatted(date: .abbreviated, time: .omitted)
+        }
+    }
+
+    /// The repository has already sorted all matches before pagination.
+    static func groups(_ messages: [MessageItem], sort: MailListSort,
+                       calendar: Calendar = .autoupdatingCurrent) -> [Self] {
+        if sort == .importantFirst {
+            let priorities = Dictionary(grouping: messages, by: \.isPriorityForList)
+            return [true, false].compactMap { important in
+                priorities[important].map { Self(id: important ? .important : .other, messages: $0) }
+            }
+        }
+        let days = Dictionary(grouping: messages) { calendar.startOfDay(for: $0.date) }
+        return days.sorted { sort == .newest ? $0.key > $1.key : $0.key < $1.key }
+            .map { Self(id: .day($0.key), messages: $0.value) }
+    }
+}
+
+struct MessageList: View {
+    @EnvironmentObject private var client: MailClient
+    @EnvironmentObject private var desk: Desk
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Binding var selection: String?
+    let scope: MailScope
+
+    var body: some View {
+        if client.state.messages.isEmpty {
+            let empty = emptyState
+            ContentUnavailableView {
+                Label(empty.0, systemImage: empty.1)
+            } description: {
+                Text(empty.2)
+            } actions: {
+                if client.state.hasMore {
+                    loadMoreButton
+                }
+                if desk.activeRisk != nil {
+                    Button("Show all risks") { desk.activeRisk = nil }
+                }
+                if !desk.search.isEmpty {
+                    Button("Clear search") { desk.search = "" }
+                } else if scope == .attention && desk.activeRisk == nil {
+                    Button("Show All Inboxes") { desk.location = .mail(.inbox) }
+                } else if scope == .annoyance && client.state.annoyanceRules.isEmpty && desk.activeRisk == nil {
+                    Button("Add a Sender…") { desk.sheet = .annoyanceList(sender: nil) }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List(selection: $selection) {
+                ForEach(MessageListSection.groups(client.state.messages, sort: desk.sortOrder)) { group in
+                    Section(group.title) {
+                        ForEach(group.messages, id: \.listSelectionID) { message in
+                            row(message)
+                        }
+                    }
+                }
+                if client.state.hasMore {
+                    loadMoreButton
+                }
+            }.listStyle(.inset)
+        }
+    }
+
+    private var loadMoreButton: some View {
+        Button("Load More Conversations") { Task { await desk.refreshList(more: true) } }
+    }
+
+    private func row(_ message: MessageItem) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            VStack(spacing: 2) {
+                MailRiskIcon(message: message)
+                ForEach(message.displayedSmartTags, id: \.self) { tag in
+                    Label(tag.title, systemImage: tag.symbol)
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .accessibilityLabel("Smart tag: \(tag.title)")
+                        .help(tag.title)
+                }
+            }
+            .frame(width: 15)
+            .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(message.sender.isEmpty ? message.senderAddress : message.sender)
+                        .fontWeight(message.isRead ? .regular : .semibold).lineLimit(1)
+                    Spacer(minLength: 3)
+                    if !message.isRead {
+                        Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+                            .accessibilityLabel("Unread")
+                    }
+                    Text(timestamp(message.date)).font(.caption).foregroundStyle(.secondary).fixedSize()
+                        .accessibilityLabel(message.date.formatted(date: .complete, time: .shortened))
+                }
+                HStack(spacing: 4) {
+                    Text(message.subject.isEmpty ? "(No subject)" : message.subject)
+                        .font(.subheadline.weight(.medium)).lineLimit(1)
+                    if message.conversationCount > 1 {
+                        Text("\(message.conversationCount)")
+                            .font(.caption.monospacedDigit().weight(.medium))
+                            .padding(.horizontal, 5)
+                            .background(.quaternary, in: Capsule())
+                            .accessibilityLabel("\(message.conversationCount) messages in conversation")
+                            .help("\(message.conversationCount) messages in conversation")
+                    }
+                    if message.isFlagged {
+                        Image(systemName: "flag.fill").foregroundStyle(.orange).font(.caption2)
+                            .accessibilityLabel("Flagged")
+                    }
+                }
+                if message.hasRiskWarning {
+                    let domain = message.senderDomain
+                    Text(verbatim: domain ?? String(localized: "Sender domain unavailable"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(domain.map { "Sender domain: " + $0 } ?? "Sender domain unavailable")
+                        .help(message.senderAddress)
+                } else if !message.snippet.isEmpty {
+                    Text(message.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .padding(.leading, 7).padding(.vertical, 4)
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill((message.riskBand?.tint ?? .secondary).opacity(contrast == .increased ? 1 : 0.8))
+                .frame(width: contrast == .increased ? 3 : 2)
+                .padding(.vertical, 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .tag(message.listSelectionID)
+        .contextMenu {
+            Button(message.isRead ? "Mark as Unread" : "Mark as Read") { Task { await desk.run(.read(message.id, !message.isRead)) } }
+            Button(message.isFlagged ? "Remove Flag" : "Flag") { Task { await desk.run(.flag(message.id, !message.isFlagged)) } }
+            Divider()
+            AnnoyanceSenderButton(message: message)
+        }
+    }
+
+    private func timestamp(_ date: Date) -> String {
+        if desk.sortOrder == .importantFirst && !Calendar.autoupdatingCurrent.isDateInToday(date) {
+            return date.formatted(date: .abbreviated, time: .omitted)
+        }
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
+    private var emptyState: (String, String, String) {
+        if !desk.search.isEmpty { return ("No matches", "magnifyingglass", "Try another search in this mailbox.") }
+        if let risk = desk.activeRisk, !desk.location.isGlobalMailView {
+            return ("No matching messages", risk.symbol, "No messages in this mailbox match the selected risk.")
+        }
+        switch scope {
+        case .annoyance:
+            if client.state.annoyanceRules.isEmpty {
+                return ("No senders listed", "bell.slash", "Hold mail from a sender or company. Important messages still reach your inbox.")
+            }
+            return ("No held mail", "bell.slash", "Mail from listed senders appears here. Important messages go to your inbox.")
+        case .attention: return ("Nothing marked for attention", "sun.max", "Messages appear here when triage flags them for you.")
+        case .review: return ("Review is clear", "checkmark.circle", "Uncertain results appear here for a second look.")
+        case .safeMail: return ("No mail assessed as safe", TriageBand.safe.symbol, "Messages appear here when triage completes without warning signs.")
+        case .suspiciousMail: return ("No suspicious mail", TriageBand.suspicious.symbol, "Messages with suspicious signals or suspected spam appear here.")
+        case .scamMail: return ("No obvious scams", TriageBand.scam.symbol, "Messages with strong evidence of fraud appear here.")
+        case .smartTag(let tag): return ("No mail tagged " + tag.title, tag.symbol, "Daymail looks for this tag in ordinary mail across your accounts.")
+        default: return ("No messages", "tray", "Get mail to check this mailbox.")
+        }
+    }
+}
+
+struct DraftList: View {
+    @EnvironmentObject private var client: MailClient
+    @EnvironmentObject private var desk: Desk
+    let isOutbox: Bool
+    @State private var returnItem: ComposeDraft?
+
+    var body: some View {
+        let items = isOutbox ? client.state.outbox : client.state.drafts
+        let remoteDrafts = isOutbox ? [] : client.state.serverDrafts
+        if items.isEmpty && remoteDrafts.isEmpty {
+            ContentUnavailableView(isOutbox ? "Outbox is empty" : "No drafts", systemImage: isOutbox ? "paperplane" : "doc")
+        } else {
+            List {
+                ForEach(items) { item in HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.subject.isEmpty ? "(No subject)" : item.subject).font(.headline)
+                        Text(item.to.isEmpty ? "No recipients" : item.to).foregroundStyle(.secondary)
+                        if !item.body.isEmpty { Text(item.body).lineLimit(1).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    Spacer()
+                    if isOutbox {
+                        Text(client.state.outboxStatus[item.id] ?? "Queued").font(.caption).foregroundStyle(.secondary)
+                        Button("Return to Drafts…") { returnItem = item }
+                    } else {
+                        Button("Edit") { Task { await desk.editServerDraft(item.id) } }
+                        Button(role: .destructive) { Task { await desk.run(.discardDraft(item.id)) } } label: { Image(systemName: "trash") }
+                            .help("Discard draft")
+                    }
+                }.padding(.vertical, 6) }
+                if !remoteDrafts.isEmpty {
+                    Section("On the mail server") {
+                        ForEach(remoteDrafts) { item in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(item.subject.isEmpty ? "(No subject)" : item.subject).font(.headline)
+                                    Text(item.recipients).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Edit") { Task { await desk.editServerDraft(item.id) } }
+                            }.padding(.vertical, 6)
+                        }
+                    }
+                }
+            }.confirmationDialog("Return this message to Drafts?", isPresented: Binding(get: { returnItem != nil }, set: { if !$0 { returnItem = nil } }), presenting: returnItem) { item in
+                Button("Return to Drafts") { Task { await desk.run(.returnToDraft(item.id)) } }
+            } message: { _ in Text("If delivery is uncertain, check your Sent folder and confirm with the recipient before sending again.") }
+        }
+    }
+}

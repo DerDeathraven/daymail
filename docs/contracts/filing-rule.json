@@ -1,0 +1,9 @@
+{
+  "id": "F5EEF7D4-2A13-4248-9090-456C0F03B985",
+  "accountID": "28E20067-89D1-489C-8E0C-31018A1C33AD",
+  "sender": "digest@example.org",
+  "exactSubject": "Weekly reading list",
+  "category": "",
+  "destination": "Reading",
+  "enabled": true
+}

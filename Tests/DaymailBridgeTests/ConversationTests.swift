@@ -1,0 +1,133 @@
+import Foundation
+import MailStore
+import Testing
+@testable import DaymailBridge
+@testable import MailTransportKit
+
+/// Apple Mail assigns its own wire IDs. Only the provider's synchronized Sent
+/// copies participate, including a copy sent from the account's old alias.
+private actor ConversationMailbox {
+    private(set) var bodyRequests = [UInt32]()
+    private(set) var flagTarget: UInt32?
+
+    func execute(_ request: AppleMailRequest) throws -> Data {
+        func response(_ value: Any) throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["ok": true, "value": value])
+        }
+        let sent = request.folder == "Gesendet"
+        let available: [UInt32] = sent ? [2, 4] : [1, 3, 5]
+        switch request.op {
+        case "folders":
+            return try response([["name": "INBOX", "role": "inbox"], ["name": "Gesendet", "role": "sent"]])
+        case "checkForNewMail": return try response(true)
+        case "inventory": return try response(available)
+        case "fetch":
+            return try response((request.uids ?? []).filter(available.contains).map { uid -> [String: Any] in
+                let sender = sent ? "old-alias@example.net" : "correspondent@example.org"
+                let recipient = sent ? "correspondent@example.org" : "owner@example.net"
+                let wireID = "<turn-\(uid)@example.org>"
+                // The fifth email deliberately reuses both the subject and the participants.
+                let references = (2...4).contains(uid) ? ["<turn-\(uid - 1)@example.org>"] : []
+                var row: [String: Any] = [
+                    "uid": uid, "timestamp": 1_600_000_000 + Int(uid), "sender": sender,
+                    "subject": "Contract", "messageID": wireID, "references": references,
+                    "to": [recipient], "read": false, "flagged": flagTarget == uid,
+                ]
+                if request.body == true {
+                    bodyRequests.append(uid)
+                    let headers = ["From: " + sender, "To: " + recipient, "Subject: Contract", "Message-ID: " + wireID]
+                        + references.map { "In-Reply-To: " + $0 }
+                    row["source"] = headers.joined(separator: "\r\n") + "\r\n\r\nSynthetic turn \(uid)"
+                }
+                return row
+            })
+        case "setFlags":
+            flagTarget = request.uid
+            return try response(true)
+        default: throw AppleMailAutomationError.unsupported
+        }
+    }
+}
+
+@MainActor @Test
+func linkedMailboxOpensTheMatchedMessageAndLoadsAnotherTurnWithoutChangingSelection() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let endpoint = ConversationMailbox()
+    let client = MailClient(directory: directory)
+    client.environment = FixtureCredentials().environment()
+    client.environment.makeAppleMailTransport = { account, address in
+        AppleMailTransport(accountID: account, address: address) { request in try await endpoint.execute(request) }
+    }
+    try await client.perform(.start)
+    var account = AccountSettings()
+    account.address = "owner@example.net"
+    account.appleMailAccountID = "synthetic-conversation"
+    try await client.storeAccount(account)
+    try await client.perform(.synchronize)
+    try await client.perform(.list(.inbox, query: "Contract", more: false))
+    #expect(client.state.messages.count == 2)
+    let match = try #require(client.state.messages.first(where: { $0.conversationCount == 4 }))
+    let singleton = try #require(client.state.messages.first(where: { $0.conversationCount == 1 }))
+    let requestsAfterSync = await endpoint.bodyRequests
+    try await client.perform(.open(match.id))
+    let members = client.state.conversation
+    try #require(members.count == 4)
+    #expect(match.id == members[2].id)
+    #expect(members.map(\.isConversationSent) == [false, true, false, true])
+    #expect(members.allSatisfy { $0.conversationID == match.conversationID && !$0.isRead })
+    let requestsAfterOpen = await endpoint.bodyRequests
+    // Sync may have already cached an inbox body. Opening the stack fetches at most its anchor.
+    let opened = Array(requestsAfterOpen.dropFirst(requestsAfterSync.count))
+    #expect(opened.isEmpty || opened == [3])
+    let reply = try await client.conversationMessage(members[1].id, anchorID: match.id)
+    let requestsAfterJump = await endpoint.bodyRequests
+    let jumped = Array(requestsAfterJump.dropFirst(requestsAfterOpen.count))
+    #expect(jumped.isEmpty || jumped == [2])
+    #expect(reply.body.contains("Synthetic turn 2") && reply.isConversationSent)
+    #expect(reply.folder == "Gesendet" && reply.senderAddress == "old-alias@example.net")
+    #expect(client.state.selected?.id == match.id)
+    try await client.perform(.flag(reply.id, true))
+    #expect(await endpoint.flagTarget == 2)
+    #expect(client.state.conversation.filter(\.isFlagged).map(\.id) == [reply.id])
+    #expect(client.state.conversation.allSatisfy { !$0.isRead })
+    await #expect(throws: CancellationError.self) {
+        try await client.conversationMessage(singleton.id, anchorID: match.id)
+    }
+    try await client.perform(.open(singleton.id))
+    await #expect(throws: CancellationError.self) {
+        try await client.conversationMessage(reply.id, anchorID: match.id)
+    }
+}
+
+@MainActor @Test
+func unavailableAnchorStillOpensItsCachedConversationAndCanBeRetried() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let client = MailClient(directory: directory)
+    client.environment = FixtureCredentials().environment()
+    // Both window startup and the first mailbox action can arrive during an archive upgrade.
+    async let start: Void = client.perform(.start)
+    async let inbox: Void = client.perform(.list(.inbox, query: "", more: false))
+    _ = try await (start, inbox)
+    let account = AccountSettings()
+    try await client.storeAccount(account)
+    let uuid = try #require(UUID(uuidString: account.id))
+    let origin = RemoteMessage(uid: 1, subject: "Schedule", sender: "person@example.org",
+        date: Date(timeIntervalSince1970: 100), messageID: "<first@example.org>", text: "First turn")
+    let reply = RemoteMessage(uid: 2, subject: "Re: Schedule", sender: "owner@example.net",
+        date: Date(timeIntervalSince1970: 200), messageID: "<second@example.net>",
+        references: ["<first@example.org>"], text: "Second turn")
+    let firstID = try await client.cache(origin, in: MailLocation(uuid, "INBOX", 1, 1), body: true, historical: true)
+    let sentLocation = MailLocation(uuid, "Sent", 1, 2)
+    let replyID = try await client.cache(reply, in: sentLocation, body: false, historical: true)
+    try await client.perform(.open(replyID))
+    #expect(client.state.selected?.bodyLoadError != nil)
+    #expect(client.state.conversation.map(\.id) == [firstID, replyID])
+    let previous = try await client.conversationMessage(firstID, anchorID: replyID)
+    #expect(previous.body == "First turn" && !previous.isRead)
+    _ = try await client.cache(reply, in: sentLocation, body: true, historical: true)
+    let retried = try await client.conversationMessage(replyID, anchorID: replyID)
+    #expect(retried.body == "Second turn" && retried.bodyLoadError == nil)
+    #expect(client.state.selected?.body == retried.body && client.state.selected?.bodyLoadError == nil)
+}

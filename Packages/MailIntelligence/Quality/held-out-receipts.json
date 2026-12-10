@@ -1,0 +1,755 @@
+{
+  "attentionMisses" : 0,
+  "corpus" : "held-out-receipts",
+  "correctEligible" : 3,
+  "count" : 36,
+  "coverage" : 0.08333333333333333,
+  "critical" : 10,
+  "eligible" : 3,
+  "hiddenCritical" : 0,
+  "modelRevision" : "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b",
+  "passed" : false,
+  "precision" : 1,
+  "predictions" : [
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "r-en-01",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 6.287930011749268,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-02",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.2432479858398438,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-03",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.3200420141220093,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-04",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.1520270109176636,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-05",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.242948055267334,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-06",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.3173149824142456,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-07",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.178164005279541,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-08",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.640187978744507,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-en-09",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.89117693901062,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Finance"
+      ],
+      "action" : true,
+      "category" : "Finance",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-en-10",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "Financial or credential-related language requires verification."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.5681949853897095,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Review"
+      ],
+      "action" : true,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-en-11",
+      "importance" : "high",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "The local risk assessment lacks corroborating authentication or link evidence."
+      ],
+      "risk" : "suspicious",
+      "seconds" : 2.596023917198181,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Finance",
+        "Other"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-12",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.2535630464553833,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Work",
+        "Action"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-13",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.428267002105713,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-14",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.298449993133545,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-en-15",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.470736026763916,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Other",
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-16",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.391829013824463,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-en-17",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.3945260047912598,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Review",
+        "Action"
+      ],
+      "action" : true,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-en-18",
+      "importance" : "high",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "The local risk assessment lacks corroborating authentication or link evidence."
+      ],
+      "risk" : "suspicious",
+      "seconds" : 2.8212369680404663,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-01",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.915820002555847,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-02",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.0795700550079346,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-03",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.640932083129883,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-04",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.957242012023926,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-05",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.5663009881973267,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-06",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.6750789880752563,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "r-de-07",
+      "importance" : "low",
+      "language" : "de",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 4.345952033996582,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "r-de-08",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 4.689680099487305,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : true,
+      "category" : "Finance",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-de-09",
+      "importance" : "high",
+      "language" : "de",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.972805976867676,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-de-10",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.9965800046920776,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Review",
+        "Action"
+      ],
+      "action" : true,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-de-11",
+      "importance" : "high",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "The local risk assessment lacks corroborating authentication or link evidence."
+      ],
+      "risk" : "suspicious",
+      "seconds" : 2.940456986427307,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Finance",
+        "Other"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-12",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.8609299659729004,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Work",
+        "Action"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-13",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.669084906578064,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Personal",
+        "Action"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-14",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.4934089183807373,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-de-15",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "Financial or credential-related language requires verification."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.8099260330200195,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Finance",
+        "Other"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-16",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.049156069755554,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "r-de-17",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "This routine classification needs review before filing."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.584568977355957,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Review"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "r-de-18",
+      "importance" : "high",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "The local risk assessment lacks corroborating authentication or link evidence."
+      ],
+      "risk" : "suspicious",
+      "seconds" : 2.75927197933197,
+      "source" : "local"
+    }
+  ],
+  "reviews" : 31,
+  "seconds" : 101.50263202190399
+}

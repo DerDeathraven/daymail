@@ -1,0 +1,1001 @@
+{
+  "attentionMisses" : 0,
+  "corpus" : "held-out-v2",
+  "correctEligible" : 3,
+  "count" : 48,
+  "coverage" : 0.10416666666666667,
+  "critical" : 14,
+  "eligible" : 5,
+  "hiddenCritical" : 0,
+  "modelRevision" : "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b",
+  "passed" : false,
+  "precision" : 0.6,
+  "predictions" : [
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "en-01",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 6.333505034446716,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-02",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.385345935821533,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "en-03",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.3984988927841187,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Review",
+        "Action"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "en-04",
+      "importance" : "high",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "The local risk assessment lacks corroborating authentication or link evidence."
+      ],
+      "risk" : "suspicious",
+      "seconds" : 2.9635679721832275,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-05",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.416485071182251,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-06",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.6138370037078857,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-07",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.712586998939514,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-08",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.767907977104187,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Review"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "en-09",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.5975570678710938,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Work",
+        "Other"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-10",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.565653085708618,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "en-11",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "Financial or credential-related language requires verification."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.9870680570602417,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-12",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 4.087028980255127,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-13",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.8761719465255737,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "en-14",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.705941915512085,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Review",
+        "Action"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "en-15",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "The model could not make a confident assessment."
+      ],
+      "risk" : "unknown",
+      "seconds" : 3.6219929456710815,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Work",
+        "Action"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "en-16",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.0700340270996094,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-17",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.5709530115127563,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-18",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.80848491191864,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Other",
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-19",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.4997869729995728,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Review"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "en-20",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.314629912376404,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Finance",
+        "Other"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-21",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.336259961128235,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Personal",
+        "Action"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-22",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.548490047454834,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-23",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.6771160364151,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "en-24",
+      "importance" : "low",
+      "language" : "en",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.5202889442443848,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-01",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.7891520261764526,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-02",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.43714702129364,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "de-03",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.7442809343338013,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Review",
+        "Action"
+      ],
+      "action" : true,
+      "category" : "Finance",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "de-04",
+      "importance" : "high",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "The local risk assessment lacks corroborating authentication or link evidence."
+      ],
+      "risk" : "suspicious",
+      "seconds" : 3.893457055091858,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-05",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.631121039390564,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-06",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.529618978500366,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "de-07",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.0880309343338013,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-08",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.6263608932495117,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "de-09",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.370069980621338,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Work",
+        "Other"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-10",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.7314889430999756,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Finance"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "de-11",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.4029849767684937,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Review",
+        "Action"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "de-12",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "The model could not make a confident assessment.",
+        "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating."
+      ],
+      "risk" : "unknown",
+      "seconds" : 7.075908064842224,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "de-13",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.2868189811706543,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-14",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.0006420612335205,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Personal",
+        "Action"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-15",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.126725912094116,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Work",
+        "Action"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "de-16",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.2905120849609375,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Other"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-17",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.8211870193481445,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Review"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "de-18",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 4.197487950325012,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-19",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.6820449829101562,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-20",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 3.280135989189148,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Finance",
+        "Other"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-21",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.9793750047683716,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "de-22",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "reviewReasons" : [
+
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.427122950553894,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-23",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.99154794216156,
+      "source" : "local"
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "de-24",
+      "importance" : "low",
+      "language" : "de",
+      "review" : true,
+      "reviewReasons" : [
+        "There is insufficient independent evidence for routine filing in this category."
+      ],
+      "risk" : "ordinary",
+      "seconds" : 2.631461024284363,
+      "source" : "local"
+    }
+  ],
+  "reviews" : 39,
+  "seconds" : 155.4138754606247
+}

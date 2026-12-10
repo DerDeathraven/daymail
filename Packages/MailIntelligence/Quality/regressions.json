@@ -1,0 +1,52 @@
+[
+  {
+    "actionNeeded" : "false",
+    "category" : "Personal",
+    "corpus" : "held-out-v1",
+    "id" : "32",
+    "importance" : "normal",
+    "retained" : "true",
+    "review" : "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating.",
+    "risk" : "ordinary"
+  },
+  {
+    "actionNeeded" : "false",
+    "category" : "Work",
+    "corpus" : "held-out-v1",
+    "id" : "35",
+    "importance" : "normal",
+    "retained" : "true",
+    "review" : "The message contains a request or a time-sensitive warning that conflicts with the model's priority rating.",
+    "risk" : "ordinary"
+  },
+  {
+    "actionNeeded" : "false",
+    "category" : "Personal",
+    "corpus" : "held-out-v1",
+    "id" : "37",
+    "importance" : "low",
+    "retained" : "true",
+    "review" : "Financial or credential-related language requires verification.",
+    "risk" : "ordinary"
+  },
+  {
+    "actionNeeded" : "false",
+    "category" : "Newsletters",
+    "corpus" : "held-out-v2",
+    "id" : "en-16",
+    "importance" : "normal",
+    "retained" : "true",
+    "review" : "This routine classification needs review before filing.",
+    "risk" : "ordinary"
+  },
+  {
+    "actionNeeded" : "false",
+    "category" : "Newsletters",
+    "corpus" : "held-out-v2",
+    "id" : "de-16",
+    "importance" : "normal",
+    "retained" : "true",
+    "review" : "This routine classification needs review before filing.",
+    "risk" : "ordinary"
+  }
+]

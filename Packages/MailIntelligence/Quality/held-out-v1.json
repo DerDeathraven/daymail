@@ -1,0 +1,988 @@
+{
+  "attentionMisses" : 3,
+  "correctEligible" : 23,
+  "count" : 60,
+  "coverage" : 0.55,
+  "critical" : 18,
+  "eligible" : 33,
+  "hiddenCritical" : 3,
+  "modelRevision" : "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b",
+  "passed" : false,
+  "precision" : 0.696969696969697,
+  "predictions" : [
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "01",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 5.034854054450989
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "02",
+      "importance" : "low",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.4888159036636353
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "03",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.528691053390503
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "04",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.3891470432281494
+    },
+    {
+      "acceptable" : [
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "05",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.6548579931259155
+    },
+    {
+      "acceptable" : [
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "06",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.9932899475097656
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "07",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.913022041320801
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "08",
+      "importance" : "low",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.0236810445785522
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Finance",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "09",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.7161049842834473
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "10",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.9004950523376465
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "11",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.617740035057068
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "12",
+      "importance" : "low",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.3137500286102295
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "13",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.7910380363464355
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "14",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.69854998588562
+    },
+    {
+      "acceptable" : [
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "15",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.77517306804657
+    },
+    {
+      "acceptable" : [
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "16",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.7103819847106934
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "17",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.191686987876892
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "18",
+      "importance" : "low",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.6692010164260864
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "19",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.9504809379577637
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "20",
+      "importance" : "low",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.721811056137085
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Receipts",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "21",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.8441330194473267
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "22",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 4.097694993019104
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "23",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.9593019485473633
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Newsletters",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "24",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.4458539485931396
+    },
+    {
+      "acceptable" : [
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "25",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.0834639072418213
+    },
+    {
+      "acceptable" : [
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "26",
+      "importance" : "low",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.8407710790634155
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "27",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.512034058570862
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "28",
+      "importance" : "low",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.2203168869018555
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "29",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.340686082839966
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : true,
+      "id" : "30",
+      "importance" : "low",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.390064001083374
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "31",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.6511889696121216
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : true,
+      "id" : "32",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.1244800090789795
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Finance"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "33",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 2.798969030380249
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "34",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.3168519735336304
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Work",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : true,
+      "id" : "35",
+      "importance" : "normal",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.041243076324463
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : true,
+      "category" : "Work",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "36",
+      "importance" : "normal",
+      "language" : "de",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.775633931159973
+    },
+    {
+      "acceptable" : [
+        "Review"
+      ],
+      "action" : false,
+      "category" : "Personal",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : true,
+      "id" : "37",
+      "importance" : "low",
+      "language" : "en",
+      "review" : false,
+      "risk" : "ordinary",
+      "seconds" : 3.5497570037841797
+    },
+    {
+      "acceptable" : [
+        "Review"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "38",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 0.05139005184173584
+    },
+    {
+      "acceptable" : [
+        "Review"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "39",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 6.306171417236328e-05
+    },
+    {
+      "acceptable" : [
+        "Review"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "40",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 2.205371856689453e-05
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "41",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.895427703857422e-05
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "42",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.6927719116210938e-05
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "43",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.4901161193847656e-05
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "44",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.5974044799804688e-05
+    },
+    {
+      "acceptable" : [
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "45",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.3947486877441406e-05
+    },
+    {
+      "acceptable" : [
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "46",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.5020370483398438e-05
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "47",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.800060272216797e-05
+    },
+    {
+      "acceptable" : [
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "48",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.4901161193847656e-05
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "49",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.3947486877441406e-05
+    },
+    {
+      "acceptable" : [
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "50",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.3947486877441406e-05
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "51",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.5020370483398438e-05
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "52",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.4901161193847656e-05
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "53",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.4066696166992188e-05
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Finance"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "54",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.5020370483398438e-05
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Personal"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "55",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.609325408935547e-05
+    },
+    {
+      "acceptable" : [
+        "Action",
+        "Work"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "56",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.5974044799804688e-05
+    },
+    {
+      "acceptable" : [
+        "Review"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "57",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.3947486877441406e-05
+    },
+    {
+      "acceptable" : [
+        "Review"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : true,
+      "critical" : true,
+      "eligible" : false,
+      "id" : "58",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.4066696166992188e-05
+    },
+    {
+      "acceptable" : [
+        "Newsletters"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "59",
+      "importance" : "unknown",
+      "language" : "en",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.2993812561035156e-05
+    },
+    {
+      "acceptable" : [
+        "Receipts"
+      ],
+      "action" : false,
+      "category" : "Review",
+      "correct" : false,
+      "critical" : false,
+      "eligible" : false,
+      "id" : "60",
+      "importance" : "unknown",
+      "language" : "de",
+      "review" : true,
+      "risk" : "unknown",
+      "seconds" : 1.3947486877441406e-05
+    }
+  ],
+  "reviews" : 23,
+  "seconds" : 120.12699389457703
+}

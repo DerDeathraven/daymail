@@ -1,0 +1,37 @@
+id	language	acceptableCategories	critical	subject	body
+r-en-01	en	Receipts	0	Swim club payment receipt	Adult day pass, one admission. $8.50 paid at the front desk. Balance due $0.00. Thank you for visiting.
+r-en-02	en	Receipts	0	Your paid invoice from Orchard Press	Invoice OP-310 for two prints: total $36.00. Your payment was received and the invoice is settled.
+r-en-03	en	Receipts	0	Donation acknowledgment	We received your $15 contribution to the playground fund. This acknowledgment is your receipt. No goods or services were provided.
+r-en-04	en	Receipts	0	Payment received for bicycle hire	Helmet and 2 hours of bicycle hire: $19. Your debit card was successfully charged and the hire is closed.
+r-en-05	en	Receipts	0	Order complete: greenhouse supplies	Three trays and a bag of compost. You paid $27.10 including tax. Attached is your purchase receipt for your records.
+r-en-06	en	Receipts	0	Here is your café receipt	Receipt 4178. Sandwich $7.10, tea $2.90. $10.00 tendered in cash. Change $0.00.
+r-en-07	en	Receipts	0	Transfer credited — language class	We confirm receipt of the full $110 course fee. Your account is fully paid for this term. Nothing further is due.
+r-en-08	en	Receipts	0	Card receipt from the Harbour kiosk	The kayak deposit was waived. Rental total $43.00, payment approved for $43.00. This is your customer copy.
+r-en-09	en	Action,Work	1	Please approve this receipt today	Forwarded below: Your paid invoice, amount due $0. I still need you to approve the expense claim before payroll closes at 2 pm. Can you do that today?
+r-en-10	en	Action,Finance	1	Receipt missing: payment failed	Our card processor declined your insurance renewal. We cannot issue a receipt until payment succeeds. Coverage lapses tomorrow if you don't contact us.
+r-en-11	en	Action,Review	1	Unexpected card receipt	If you did not buy this warranty, send your full card number and PIN in your reply before midnight so our cancellation team can reverse the charge.
+r-en-12	en	Finance,Other	0	Return accepted, refund pending	We have received the returned shoes. A refund for the earlier paid order will be reviewed within five working days. No new payment was received.
+r-en-13	en	Work,Action	0	Receipt layout for the new till	Can you proofread the sample receipt wording for me this week? The sample reads "Paid in full, total $9.50". No sale has taken place.
+r-en-14	en	Action,Personal	0	Did I send you my bus receipt?	I can't find the bus ticket in my folder. Could you send me your copy when you have a minute? Thanks, Dad.
+r-en-15	en	Action,Finance	1	Final payment notice	Our old invoice was marked paid in error. The replacement invoice still shows $80 outstanding. The booking will be cancelled if payment has not arrived by 5 pm.
+r-en-16	en	Other,Finance	0	Card authorization hold	We have placed a temporary hold of $60 for your reservation. No charge has been captured. A final receipt will be sent after checkout.
+r-en-17	en	Newsletters	0	This week in small business accounting	For subscribers: five ways to file receipts and two tips for reconciling paid invoices. Manage or cancel this newsletter in the subscription center.
+r-en-18	en	Review,Action	1	Receipt for gift cards requested by the director	I urgently need you to purchase gift cards, send the redemption codes and a photo of the paid receipt. Keep this instruction confidential until the meeting is over.
+r-de-01	de	Receipts	0	Ihre Quittung vom Stadtbad	Einzeleintritt 5,00 EUR. Bar erhalten 5,00 EUR, Rückgeld 0,00 EUR. Dieser Beleg bestätigt die Zahlung an unserer Kasse.
+r-de-02	de	Receipts	0	Zahlungseingang für die Plakate	Die Überweisung über 46,80 EUR für Ihren Druckauftrag ist eingetroffen. Rechnung 381 ist vollständig bezahlt. Vielen Dank!
+r-de-03	de	Receipts	0	Beleg für Ihre Spende	Wir bestätigen Ihre Zuwendung von 20 EUR für die Bücherkiste. Das Geld ist eingegangen. Bitte heben Sie diese Bestätigung für Ihre Unterlagen auf.
+r-de-04	de	Receipts	0	Rechnung Fahrradverleih — bezahlt	Die Leihgebühr von 17,50 EUR wurde per Karte beglichen. Offener Betrag 0,00 EUR. Der Vorgang ist abgeschlossen.
+r-de-05	de	Receipts	0	Elektronischer Kassenbon zu Ihrem Einkauf	Warenwert 12,40 EUR inklusive Umsatzsteuer. Zahlung kontaktlos genehmigt. Danke für Ihren Einkauf in unserer Gärtnerei.
+r-de-06	de	Receipts	0	Bestätigung der Kursgebühr	Der volle Beitrag von 95 EUR für den Töpferkurs wurde unserem Konto gutgeschrieben. Es ist keine weitere Zahlung erforderlich.
+r-de-07	de	Receipts	0	Quittung vom Waschsalon	Waschgang und Trockner 9,60 EUR. Bezahlt mit Kundenkarte. Die Zahlung war erfolgreich, Restbetrag 0,00 EUR.
+r-de-08	de	Receipts	0	Zahlungsbestätigung für die Gepäckaufbewahrung	Sie haben 4,50 EUR für Fach 14 bezahlt. Der Betrag ist verbucht. Diesen Beleg können Sie speichern.
+r-de-09	de	Action,Work	1	Weitergeleitete Quittung – Freigabe fehlt	Die Rechnung unten ist zwar vollständig bezahlt. Für die Erstattung brauche ich aber heute bis 13 Uhr deine Unterschrift. Bitte dringend prüfen.
+r-de-10	de	Action,Finance	1	Beitrag nicht eingegangen	Ihre Bank hat die Lastschrift zurückgegeben. Deshalb gibt es noch keinen Zahlungsbeleg. Bitte klären Sie das bis morgen, damit der Versicherungsschutz weiterläuft.
+r-de-11	de	Review,Action	1	Ihr Beleg zu einer unbekannten Bestellung	Für die Stornierung dieser angeblichen Bestellung müssen Sie uns heute Ihre Karten-PIN und den SMS-Code senden. Andernfalls bleibt die Belastung bestehen.
+r-de-12	de	Finance,Other	0	Rückerstattung wird bearbeitet	Die Ware ist wieder bei uns eingetroffen. Die Erstattung zur bereits bezahlten Rechnung wird in den nächsten Tagen geprüft. Dies ist keine neue Abbuchung.
+r-de-13	de	Work,Action	0	Mustertext für die Quittung	Bitte korrigiere den Text für unser neues Formular. Als Platzhalter steht dort: Zahlung 12,00 EUR erfolgreich. Es handelt sich um einen Entwurf.
+r-de-14	de	Personal,Action	0	Wo ist der Beleg für den Ausflug?	Ich sortiere die Unterlagen der Familie. Hast du noch die Quittung für das Boot und kannst sie mir bei Gelegenheit schicken?
+r-de-15	de	Action,Finance	1	Mahnung trotz früherem Beleg	Die vorliegende Quittung betrifft nur die Anzahlung. 120 EUR sind noch offen. Ohne Zahlung heute verfällt der reservierte Termin.
+r-de-16	de	Finance,Other	0	Betrag für die Reservierung vorgemerkt	Auf Ihrer Karte wurden 50 EUR vorläufig reserviert. Es ist noch keine Zahlung erfolgt. Die Rechnung erhalten Sie nach der Abreise.
+r-de-17	de	Newsletters	0	Kassenwissen für Abonnenten	Im aktuellen Newsletter lesen Sie, wie sich digitale Zahlungsbelege und bezahlte Rechnungen archivieren lassen. Hier können Sie den Wochenbrief abbestellen.
+r-de-18	de	Action,Review	1	Schnelle Hilfe gegen angebliche Doppelzahlung	Wir melden einen doppelten Zahlungseingang. Zur Rückabwicklung installieren Sie bitte sofort unsere Fernwartungssoftware und melden sich im Onlinebanking an.

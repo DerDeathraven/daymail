@@ -1,0 +1,257 @@
+import SwiftUI
+import AppKit
+import DaymailBridge
+
+@MainActor
+final class Desk: ObservableObject {
+    @Published var location: Destination = .mail(.attention)
+    @Published var search = ""
+    @Published var riskFilter: TriageBand?
+    @Published var sortOrder: MailListSort = .newest
+    @Published var sheet: DeskSheet?
+    @Published var failure: String?
+    @Published var turns: [MailChatTurn] = []
+    @Published var chatAccountID: String?
+    @Published var chatRunning = false
+    @Published var syncing = false
+    @Published var unsubscribeFeedbackMessageID: String?
+    @Published var starting = true
+    let client: MailClient
+
+    init(client: MailClient) { self.client = client }
+
+    func run(_ action: ClientAction) async {
+        do { try await client.perform(action) }
+        catch is CancellationError {}
+        catch { failure = error.localizedDescription }
+    }
+
+    func sync() async {
+        guard !syncing else { return }
+        syncing = true
+        defer { syncing = false }
+        await run(.synchronize)
+        await refreshList()
+    }
+
+    var activeRisk: TriageBand? {
+        get { location.isGlobalMailView ? location.riskBand : riskFilter }
+        set {
+            if location.isGlobalMailView {
+                switch newValue {
+                case .safe: location = .mail(.safeMail)
+                case .suspicious: location = .mail(.suspiciousMail)
+                case .scam: location = .mail(.scamMail)
+                case nil: location = .mail(.all)
+                }
+            } else {
+                riskFilter = newValue
+            }
+        }
+    }
+
+    var locationTitle: String {
+        if case let .mail(.accountInbox(accountID)) = location, let settings = account(accountID) {
+            return (settings.name.isEmpty ? settings.address : settings.name) + " Inbox"
+        }
+        return location.title
+    }
+
+    func refreshList(more: Bool = false) async {
+        if case let .mail(scope) = location {
+            let mailbox: MailScope = location.isGlobalMailView ? .all : scope
+            await run(.list(mailbox, query: search, more: more, risk: activeRisk, sort: sortOrder))
+        }
+    }
+
+    func compose(_ initial: ComposeDraft? = nil) {
+        guard !client.state.accounts.isEmpty else { sheet = .account(AccountSettings()); return }
+        var draft = initial ?? ComposeDraft()
+        if draft.accountID.isEmpty {
+            switch location {
+            case .mail(.accountInbox(let id)), .mail(.folder(let id, _)):
+                draft.accountID = id
+            case .mail:
+                draft.accountID = client.state.messages.first { $0.id == client.state.selected?.id }?.accountID
+                    ?? client.state.accounts[0].id
+            default:
+                draft.accountID = client.state.selected?.accountID ?? client.state.accounts[0].id
+            }
+        }
+        if initial == nil, let signature = account(draft.accountID)?.signature, !signature.isEmpty {
+            draft.signature = signature
+        }
+        sheet = .compose(draft)
+    }
+
+    func editServerDraft(_ id: String) async {
+        do {
+            try await client.perform(.editServerDraft(id))
+            if let draft = client.state.editingDraft { compose(draft) }
+        } catch { failure = error.localizedDescription }
+    }
+
+    func account(_ id: String) -> AccountSettings? {
+        client.state.accounts.first { $0.id == id }?.settings
+    }
+
+    func reply(to message: MessageItem, mode: ReplyMode) {
+        var draft = ComposeDraft()
+        draft.accountID = message.accountID
+        draft.subject = mode.subject(message.subject)
+        if mode != .forward {
+            draft.inReplyToID = message.id
+            draft.to = message.isConversationSent ? message.recipients :
+                [message.replyTo, message.senderAddress, message.sender].first { !$0.isEmpty } ?? ""
+        }
+        if mode == .replyAll {
+            let mine = Set(client.state.accounts.map { $0.settings.address.lowercased() })
+            var seen = mine.union(recipientList(draft.to).map { emailAddress($0).lowercased() })
+            draft.cc = recipientList(message.recipients + "," + message.cc)
+                .filter { !$0.isEmpty && seen.insert(emailAddress($0).lowercased()).inserted }
+                .joined(separator: ", ")
+        }
+        let signature = account(message.accountID)?.signature ?? ""
+        draft.signature = signature.isEmpty ? nil : signature
+        draft.originalMessage = OriginalMessage(sender: message.sender, date: message.date, body: message.body)
+        if mode == .forward { draft.attachments = message.attachments.compactMap(\.localURL) }
+        compose(draft)
+    }
+
+    func openMailURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "mailto",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        let values = Dictionary(grouping: components.queryItems ?? [], by: { $0.name.lowercased() })
+        var draft = ComposeDraft()
+        draft.to = ([components.path] + (values["to"] ?? []).compactMap(\.value)).filter { !$0.isEmpty }.joined(separator: ", ")
+        draft.cc = (values["cc"] ?? []).compactMap(\.value).joined(separator: ", ")
+        draft.bcc = (values["bcc"] ?? []).compactMap(\.value).joined(separator: ", ")
+        draft.subject = values["subject"]?.first?.value ?? ""
+        draft.body = values["body"]?.first?.value ?? ""
+        compose(draft)
+    }
+
+    private func recipientList(_ text: String) -> [String] {
+        text.components(separatedBy: CharacterSet(charactersIn: ",;"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    private func emailAddress(_ text: String) -> String {
+        if let begin = text.lastIndex(of: "<"), let end = text.lastIndex(of: ">"), begin < end {
+            return String(text[text.index(after: begin)..<end])
+        }
+        return text
+    }
+}
+
+enum ReplyMode {
+    case reply, replyAll, forward
+
+    func subject(_ value: String) -> String {
+        let prefix = self == .forward ? "Fwd:" : "Re:"
+        return value.lowercased().hasPrefix(prefix.lowercased()) ? value : "\(prefix) \(value)"
+    }
+}
+
+enum DeskSheet: Identifiable {
+    case compose(ComposeDraft), account(AccountSettings), rule(FilingRule), folder(String), correct(MessageItem)
+    case appleMailAccounts
+    case annoyanceList(sender: String?)
+    var id: String {
+        switch self {
+        case .compose(let draft): "compose-" + draft.id
+        case .account(let account): "account-" + account.id
+        case .appleMailAccounts: "apple-mail-accounts"
+        case .annoyanceList(let sender): "annoyance-" + (sender ?? "manage")
+        case .rule(let rule): "rule-" + rule.id
+        case .folder(let id): "folder-" + id
+        case .correct(let message): "correct-" + message.id
+        }
+    }
+}
+
+enum Destination: Hashable {
+    case mail(MailScope), chat, rules, activity, citedMessage(String)
+
+    static let riskFilters: [Destination] = [.mail(.all), .mail(.safeMail), .mail(.suspiciousMail), .mail(.scamMail)]
+    var isGlobalMailView: Bool { Self.riskFilters.contains(self) }
+
+    var riskBand: TriageBand? {
+        switch self {
+        case .mail(.safeMail): .safe
+        case .mail(.suspiciousMail): .suspicious
+        case .mail(.scamMail): .scam
+        default: nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .mail(.attention): "Needs Attention"
+        case .mail(.inbox): "All Inboxes"
+        case .mail(.annoyance): "Annoyance List"
+        case .mail(.accountInbox): "Inbox"
+        case .mail(.all): "All Mail"
+        case .mail(.safeMail): "Safe"
+        case .mail(.suspiciousMail): "Suspicious"
+        case .mail(.scamMail): "Obvious Scam"
+        case let .mail(.smartTag(tag)): tag.title
+        case .mail(.review): "Review"
+        case .mail(.flagged): "Flagged"
+        case .mail(.drafts): "Drafts"
+        case .mail(.outbox): "Outbox"
+        case let .mail(.folder(_, path)): path
+        case .citedMessage: "Source Message"
+        case .chat: "Ask Mail"
+        case .rules: "Filing Rules"
+        case .activity: "Activity"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .mail(.attention): "sun.max"
+        case .mail(.inbox): "tray.full"
+        case .mail(.annoyance): "bell.slash"
+        case .mail(.accountInbox): "at"
+        case .mail(.all): "archivebox"
+        case .mail(.safeMail): TriageBand.safe.symbol
+        case .mail(.suspiciousMail): TriageBand.suspicious.symbol
+        case .mail(.scamMail): TriageBand.scam.symbol
+        case let .mail(.smartTag(tag)): tag.symbol
+        case .mail(.review): "text.magnifyingglass"
+        case .mail(.flagged): "flag"
+        case .mail(.drafts): "doc"
+        case .mail(.outbox): "paperplane"
+        case .mail(.folder): "folder"
+        case .citedMessage: "envelope.open"
+        case .chat: "bubble.left.and.text.bubble.right"
+        case .rules: "arrow.triangle.branch"
+        case .activity: "clock.arrow.circlepath"
+        }
+    }
+}
+
+extension MailSmartTag {
+    var title: String { rawValue.capitalized }
+
+    var symbol: String {
+        switch self {
+        case .newsletter: "newspaper"
+        case .important: "star"
+        case .shopping: "bag"
+        case .delivery: "shippingbox"
+        }
+    }
+}
+
+func abbreviatedAnalysisRevision(_ revision: String) -> String {
+    guard let separator = revision.lastIndex(of: "-") else { return revision }
+    let digest = revision[revision.index(after: separator)...]
+    guard digest.count == 64, digest.allSatisfy(\.isHexDigit) else { return revision }
+    return String(revision[...separator]) + digest.prefix(12) + "…"
+}
+
+extension Notification.Name {
+    static let focusMailSearch = Notification.Name("Daymail.FocusSearch")
+}
