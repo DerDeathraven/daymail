@@ -814,6 +814,22 @@
         "docs/distribution.md",
         "scripts/marketing/README.md"
       ]
+    },
+    {
+      "id": "HIST-051",
+      "status": "2026-12-10",
+      "title": "Publish and verify Daymail 0.8.0 preview build 5",
+      "body": [
+        "GitHub published daymail-preview-5-1 from commit c66c39a. A signed-out download of Daymail.dmg matched the published SHA-256 checksum 0285f3e733181056793ecb561e07337e2434368298798169147f9413ecbdeea6. Both Daymail and its embedded mail service were arm64 version 0.8.0 build 5 and passed strict code-signature verification. The preview has an ad-hoc signature and no Apple notarization.",
+        "The hosted packaging and rendering workflow passed. Locally, 220 synthetic tests passed, including archive migration and a 100,200-message mailbox fixture. The website download button and installation on a clean Mac still need verification.",
+        "Two new screenshots bring the public source gallery to eight WebP images. They show a notification preview and the conversation sidebar using fictional mail. A mobile client should use its platform’s distribution checks and keep real messages out of promotional images."
+      ],
+      "files": [
+        ".github/workflows/daymail-dmg.yml",
+        "docs/distribution.md",
+        "docs/marketing/daymail-notification.webp",
+        "docs/marketing/daymail-sidebar.webp"
+      ]
     }
   ]
 }

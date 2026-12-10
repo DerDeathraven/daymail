@@ -30,12 +30,6 @@ def caption(draw, xy, text, color, size=21):
         x += draw.textlength(char, font=font) + 2.1
 
 
-def wordmark(draw, x, y):
-    draw.rounded_rectangle((x, y, x + 44, y + 33), radius=4, outline=ACCENT, width=3)
-    draw.line([(x + 2, y + 4), (x + 22, y + 19), (x + 42, y + 4)], fill=ACCENT, width=3)
-    draw.text((x + 59, y - 5), 'Daymail', font=face('Galvji.ttc', 46, 1), fill=HEADING, anchor='lt')
-
-
 def background(label, headline, description):
     canvas = Image.new('RGB', SIZE, BACKGROUND)
     draw = ImageDraw.Draw(canvas)
@@ -55,7 +49,9 @@ def background(label, headline, description):
     canvas.paste(folds, mask=mask)
 
     # A small envelope gives the wordmark a postal motif without implying an app icon.
-    wordmark(draw, 66, 73)
+    draw.rounded_rectangle((66, 73, 110, 106), radius=4, outline=ACCENT, width=3)
+    draw.line([(68, 77), (88, 92), (108, 77)], fill=ACCENT, width=3)
+    draw.text((125, 68), 'Daymail', font=face('Galvji.ttc', 46, 1), fill=HEADING, anchor='lt')
     caption(draw, (67, 270), label, ACCENT, 20)
     y = 333
     for i, line in enumerate(headline):
@@ -87,7 +83,7 @@ def native_panel(canvas, screen, points, crop, origin, width):
     alpha = Image.new('L', (width, height))
     ImageDraw.Draw(alpha).rounded_rectangle((0, 0, width - 1, height - 1), radius=17, fill=255)
     x, y = origin
-    shadow = Image.new('L', canvas.size)
+    shadow = Image.new('L', SIZE)
     shadow.paste(alpha, (x, y + 15))
     shadow = shadow.filter(ImageFilter.GaussianBlur(24)).point(lambda p: p * 0.19)
     canvas.paste('#090D0B', mask=shadow)
@@ -139,27 +135,25 @@ def contact(profile, source):
 
 
 def reply(screen):
-    canvas = background('REPLY ASSISTANT', ['Reply with', 'the details.'],
-        ['Draft a one-to-one reply using', 'Iris’s earlier notes on paper', 'stock and page count.'])
-    native_panel(canvas, screen, (960, 540), (0, 0, 624, 177), (646, 118), 780)
-    native_panel(canvas, screen, (960, 540), (624, 65, 960, 343), (782, 328), 730)
+    canvas = background('REPLY ASSISTANT', ['Ask for a', 'rewrite.'],
+        ['Keep the print details while', 'you revise. Insert the wording', 'you want to send.'])
+    native_panel(canvas, screen, (960, 690), (624, 110, 960, 301), (646, 112), 696)
+    native_panel(canvas, screen, (960, 690), (624, 301, 960, 484), (778, 525), 734)
+    return canvas
+
+
+def notification(screen):
+    canvas = background('DAYMAIL PREVIEW', ['Read it', 'right here.'],
+        ['Click a new-mail notification', 'to read it over your current app.', 'Open the thread if you need it.'])
+    native_panel(canvas, screen, (510, 328), (0, 0, 510, 328), (646, 219), 860)
     return canvas
 
 
 def sidebar(screen):
-    # A short masthead gives the uninterrupted reader almost the entire poster width.
-    canvas = Image.new('RGB', (1600, 1640), BACKGROUND)
-    draw = ImageDraw.Draw(canvas)
-    wordmark(draw, 52, 48)
-    regular = face('Iowan Old Style.ttc', 67)
-    italic = face('Iowan Old Style.ttc', 67, 2)
-    right = 1548
-    split = right - draw.textlength('what?', font=italic)
-    draw.text((split - draw.textlength('Who said ', font=regular), 66), 'Who said ',
-              font=regular, fill=HEADING, anchor='lm')
-    draw.text((split, 66), 'what?', font=italic, fill=HEADING, anchor='lm')
-    draw.rounded_rectangle((28, 124, 1572, 1619), radius=34, fill=PANEL)
-    native_panel(canvas, screen, (940, 910), (0, 0, 940, 910), (48, 143), 1504)
+    canvas = background('READER SIDEBAR', ['Who said', 'what?'],
+        ['See Iris’s request and Rowan’s', 'promise. Reopen the email', 'where Iris chose the cover.'])
+    native_panel(canvas, screen, (940, 910), (640, 0, 940, 228), (646, 98), 748)
+    native_panel(canvas, screen, (940, 910), (640, 390, 940, 508), (794, 657), 710)
     return canvas
 
 
@@ -172,7 +166,8 @@ def main():
         (triage, ['Triage dark']),
         (conversation, ['Press proof recap dark']),
         (contact, ['Press proof history dark', 'Press proof source dark']),
-        (reply, ['Press proof reply dark']),
+        (reply, ['Press proof reply revision dark']),
+        (notification, ['Press proof floating preview dark']),
         (sidebar, ['Press proof complete sidebar dark']),
     ]
     parser.add_argument('--only', nargs='+', choices=[render.__name__ for render, _ in images],

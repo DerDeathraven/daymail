@@ -170,6 +170,43 @@ final class ScreenTests: XCTestCase {
         try await renderInBothAppearances(reader, width: 510, height: 430, name: "Notification preview")
     }
 
+    func testPrintProofFloatingPreviewCampaignScreen() async throws {
+        var proof = MessageItem()
+        proof.id = "press-proof-ready"
+        proof.accountID = "field-notes-studio"
+        proof.subject = "Your press proof is ready"
+        proof.sender = "Iris Vale"
+        proof.senderAddress = "iris@alderpress.example"
+        proof.date = Date(timeIntervalSince1970: 1_791_971_400)
+        proof.body = "Hi Rowan,\n\nThe six-page proof is on the press table. The uncoated moss-green cover is ready for Friday’s run.\n\nIris"
+        proof.riskBand = .safe
+        var loaded = false
+        let source = MiniMailSource(load: { id, account in
+            XCTAssertEqual(id, proof.id)
+            XCTAssertEqual(account, proof.accountID)
+            loaded = true
+            return proof
+        }, refresh: { _ in nil }, confirmLink: { _, _ in true })
+        let preview = MiniMailPanel()
+        defer { preview.dismiss() }
+        preview.show(id: proof.id, accountID: proof.accountID, source: source, seeInDaymail: { _ in
+            XCTFail("Capturing a preview must leave its message open")
+        })
+        let panel = try XCTUnwrap(NSApplication.shared.windows.first {
+            $0.isVisible && $0.identifier?.rawValue == "notification.preview"
+        } as? NSPanel)
+        XCTAssertTrue(panel.isFloatingPanel)
+        XCTAssertEqual(panel.title, "Daymail Preview")
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.setContentSize(NSSize(width: 510, height: 296))
+        let frame = try XCTUnwrap(panel.contentView?.superview)
+        try await waitForReader("the synthetic proof notice in the floating reader") { loaded }
+        frame.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        frame.displayIfNeeded()
+        try exportScreenshot(of: frame, rect: frame.bounds, name: "Press proof floating preview dark", doubleResolution: true)
+    }
+
     /// The default exercises the composer without a network connection. Explicit opt-in runs one
     /// subscription turn with the local model on the Mac and the same synthetic source message.
     func testCodexComposerPresentsSuggestionBeforeInsertion() async throws {
@@ -732,16 +769,30 @@ final class ScreenTests: XCTestCase {
         // This deterministic provider only returns the sample reply when the normal composer
         // actually receives both details as saved interactions from other conversations.
         struct ProofReply: LocalInference, CloudAnalysis {
-            struct Input: Decodable { let messages: [PreparedEvidence] }
+            struct Input: Decodable {
+                let messages: [PreparedEvidence]
+                let replyContext: ReplyContext?
+            }
+            static let instruction = "Lead with the deadline. Keep it to two sentences."
+            static let original = "Hi Iris,\n\nI’ll send one six-page PDF by noon on Thursday. We’ll use the uncoated moss-green cover for Friday’s run.\n\nThanks,\nRowan"
+            static let revised = "By noon Thursday, I’ll send the six-page PDF. Please book Friday’s run with the uncoated moss-green cover."
             func generate(instructions: String, input: String, interactive: Bool) async throws -> String {
-                let messages = try JSONDecoder().decode(Input.self, from: Data(input.utf8)).messages
+                let request = try JSONDecoder().decode(Input.self, from: Data(input.utf8))
+                let messages = request.messages
                 let notes = messages.filter { $0.savedNoteKind == .contactInteraction }
                 let pdf = try XCTUnwrap(notes.first { $0.body.contains("one six-page PDF") })
                 let stock = try XCTUnwrap(notes.first { $0.body.contains("uncoated moss-green cover") })
                 let target = try XCTUnwrap(messages.last { $0.isReplyTarget == true })
                 XCTAssertFalse(target.body.contains("six-page"))
                 XCTAssertFalse(target.body.contains("moss-green"))
-                let reply = "Hi Iris,\n\nI’ll send one six-page PDF by noon on Thursday. We’ll use the uncoated moss-green cover for Friday’s run.\n\nThanks,\nRowan"
+                let reply: String
+                if let refinement = request.replyContext {
+                    XCTAssertEqual(refinement.instruction, Self.instruction)
+                    XCTAssertEqual(refinement.turns.last?.body, Self.original)
+                    reply = Self.revised
+                } else {
+                    reply = Self.original
+                }
                 let data = try JSONSerialization.data(withJSONObject: ["text": reply, "uncertain": false,
                     "references": [pdf.reference, stock.reference, target.reference]])
                 return String(decoding: data, as: UTF8.self)
@@ -862,8 +913,20 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(suggestion.contains("one six-page PDF"))
         XCTAssertTrue(suggestion.contains("uncoated moss-green cover"))
         XCTAssertEqual(editor.draft, draft)
-        try await render(Composer(editor: editor).environmentObject(client), width: 960, height: 540,
+        // Closing the first screenshot’s composer clears its turns. Display a snapshot
+        // of the first proposal while the original editor continues the conversation.
+        let singleTurn = ComposeEditor(draft: draft)
+        singleTurn.panelOpen = true
+        singleTurn.receiveReply(suggestion, for: try XCTUnwrap(singleTurn.beginReply(instruction: "")))
+        try await render(Composer(editor: singleTurn).environmentObject(client), width: 960, height: 540,
                          name: "Press proof reply dark", appearance: .darkAqua)
+        let refinement = try XCTUnwrap(editor.requestReply(ProofReply.instruction, using: client))
+        await refinement.value
+        XCTAssertEqual(editor.turns.map(\.body), [ProofReply.original, ProofReply.revised])
+        XCTAssertEqual(editor.turns.last?.request.instruction, ProofReply.instruction)
+        XCTAssertEqual(editor.draft, draft)
+        try await render(Composer(editor: editor).environmentObject(client), width: 960, height: 690,
+                         name: "Press proof reply revision dark", appearance: .darkAqua, doubleResolution: true)
     }
 
     func testAccountContextSettingsAndReplyComposerRender() async throws {
@@ -1963,10 +2026,14 @@ final class ScreenTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         host.displayIfNeeded()
+        try exportScreenshot(of: host, rect: rect, name: name, doubleResolution: doubleResolution)
+    }
+
+    private func exportScreenshot(of host: NSView, rect: NSRect, name: String, doubleResolution: Bool) throws {
         let bitmap: NSBitmapImageRep
         if doubleResolution {
-            bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * 2),
-                pixelsHigh: Int(height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(rect.width * 2),
+                pixelsHigh: Int(rect.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                 isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
             bitmap.size = rect.size
         } else {

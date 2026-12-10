@@ -1,8 +1,8 @@
 # Daymail promotional screenshots
 
-The seven WebPs in `docs/marketing/` use native macOS views and fictional mail. The **1600 × 1640 reader sidebar poster** captures the local development build’s per-email reader in one continuous view. It uses a short masthead so the selected email, correspondent history and numbered message summaries stay in view. Display it at its intrinsic aspect ratio and let phone users open the full-size image to read the individual messages.
+The eight 1600 × 1000 WebPs in `docs/marketing/` use native macOS views and fictional mail. Three posters use the local development build. **Who said what?** enlarges the numbered message summaries and an earlier exchange from the reader sidebar. **Ask for a rewrite.** follows a suggested reply through a requested edit. **Read it right here.** shows the floating Daymail Preview window that opens when someone clicks a mail notification. Use the same landscape artwork in the gallery and in the full-size view.
 
-The six earlier gallery stills measure 1600 × 1000. Their source was an earlier local working tree. In particular, `daymail-conversation.webp` depicts the earlier whole-thread recap. Conversation, contact history, reply and the current sidebar follow the same fictional print job with Iris Vale at Alder Press.
+The other five gallery stills come from an earlier local working tree. In particular, `daymail-conversation.webp` depicts the earlier whole-thread recap. Conversation, contact history, reply, preview and sidebar follow the same fictional print job with Iris Vale at Alder Press.
 
 | Asset | Suggested alt text |
 | --- | --- |
@@ -11,10 +11,11 @@ The six earlier gallery stills measure 1600 × 1000. Their source was an earlier
 | `daymail-triage.webp` | Daymail flags a parcel notice and explains that its sender domain and redelivery link suggest impersonation. |
 | `daymail-conversation.webp` | Iris’s Friday press slot conversation appears with a saved recap in the reader sidebar. |
 | `daymail-contact.webp` | Iris’s contact history links to her earlier message about the uncoated moss-green cover. |
-| `daymail-reply.webp` | A suggested reply to Iris draws on previous exchanges to confirm the six-page PDF and cover stock. |
-| `daymail-sidebar.webp` | Iris Vale asks about Friday’s press run. The sidebar shows all three messages with their senders and summaries, her contact card, and earlier exchanges about the cover and proof pages. |
+| `daymail-reply.webp` | Rowan asks the reply assistant to lead with the deadline and use two sentences. The revised reply retains the six-page PDF and moss-green cover, with Insert Reply available. |
+| `daymail-notification.webp` | A floating Daymail Preview window shows Iris’s email that the press proof is ready. Looks safe and the See in Daymail button appear above the message. |
+| `daymail-sidebar.webp` | Numbered Received and Sent summaries show Iris asking about Friday’s print run and Rowan promising proofs by Thursday noon. Last time you spoke links to Iris’s earlier email choosing an uncoated moss-green cover. |
 
-## Refresh the current sidebar poster
+## Refresh the current posters
 
 Run the native fixture from the repository root on Apple silicon with the project's Xcode toolchain. `DaymailRendering` hosts the views directly. The fixture uses fictional mail, renders in Dark Aqua and writes PNGs into the build directory. Use an English macOS test environment for the English campaign. The poster generator requires Python 3 and Pillow with WebP support.
 
@@ -22,8 +23,9 @@ Run the native fixture from the repository root on Apple silicon with the projec
 export TEST_RUNNER_DAYMAIL_TEST_ARTIFACTS="$PWD/build/marketing-fixtures"
 xcodebuild test -project Daymail.xcodeproj -scheme DaymailRendering \
   -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO \
-  -only-testing:DaymailRenderingTests/ScreenTests/testPrintProofContextCampaignScreens
-python3 scripts/marketing/compose.py "$TEST_RUNNER_DAYMAIL_TEST_ARTIFACTS" --only sidebar
+  -only-testing:DaymailRenderingTests/ScreenTests/testPrintProofContextCampaignScreens \
+  -only-testing:DaymailRenderingTests/ScreenTests/testPrintProofFloatingPreviewCampaignScreen
+python3 scripts/marketing/compose.py "$TEST_RUNNER_DAYMAIL_TEST_ARTIFACTS" --only reply notification sidebar
 ```
 
-The `--only sidebar` command reads `Press proof complete sidebar dark.png` and writes only the current sidebar poster. Inspect it at full size and at the gallery's mobile width. The earlier stills use their corresponding historical PNG captures; the generator's other `--only` choices can render individual historical assets from those inputs.
+Use individual names after `--only` to refresh a single poster. The reply capture is `Press proof reply revision dark.png`, the window capture is `Press proof floating preview dark.png`, and the sidebar capture is `Press proof complete sidebar dark.png`. Inspect the results at full size and at the gallery's mobile width. The earlier stills use their corresponding historical PNG captures.

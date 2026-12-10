@@ -306,7 +306,7 @@
     },
     {
       "id": "OPS-02",
-      "status": "Public macOS preview",
+      "status": "Public macOS preview · 0.8.0 build 5",
       "title": "Download a macOS disk image",
       "body": [
         "The macOS release workflow packages the Apple silicon application and third-party notices for macOS 26 or later. Each release includes Daymail.dmg and a SHA-256 checksum. A preview is ad-hoc signed and has no Apple notarization. Its release title identifies it as a preview. macOS may block it on first open.",
