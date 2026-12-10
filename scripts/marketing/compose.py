@@ -154,10 +154,10 @@ def sidebar(screen):
     regular = face('Iowan Old Style.ttc', 67)
     italic = face('Iowan Old Style.ttc', 67, 2)
     right = 1548
-    split = right - draw.textlength('sidebar.', font=italic)
-    draw.text((split - draw.textlength('The reader ', font=regular), 66), 'The reader ',
+    split = right - draw.textlength('what?', font=italic)
+    draw.text((split - draw.textlength('Who said ', font=regular), 66), 'Who said ',
               font=regular, fill=HEADING, anchor='lm')
-    draw.text((split, 66), 'sidebar.', font=italic, fill=HEADING, anchor='lm')
+    draw.text((split, 66), 'what?', font=italic, fill=HEADING, anchor='lm')
     draw.rounded_rectangle((28, 124, 1572, 1619), radius=34, fill=PANEL)
     native_panel(canvas, screen, (940, 910), (0, 0, 940, 910), (48, 143), 1504)
     return canvas

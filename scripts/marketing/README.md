@@ -1,6 +1,6 @@
 # Daymail promotional screenshots
 
-The seven WebPs in `docs/marketing/` use native macOS views and fictional mail. The **1600 × 1640 reader sidebar poster** shows the current per-email reader in one continuous image. It uses a short masthead so the selected email, correspondent history and numbered message summaries stay in view. Display it at its intrinsic aspect ratio.
+The seven WebPs in `docs/marketing/` use native macOS views and fictional mail. The **1600 × 1640 reader sidebar poster** captures the local development build’s per-email reader in one continuous view. It uses a short masthead so the selected email, correspondent history and numbered message summaries stay in view. Display it at its intrinsic aspect ratio and let phone users open the full-size image to read the individual messages.
 
 The six earlier gallery stills measure 1600 × 1000. Their source was an earlier local working tree. In particular, `daymail-conversation.webp` depicts the earlier whole-thread recap. Conversation, contact history, reply and the current sidebar follow the same fictional print job with Iris Vale at Alder Press.
 
@@ -12,7 +12,7 @@ The six earlier gallery stills measure 1600 × 1000. Their source was an earlier
 | `daymail-conversation.webp` | Iris’s Friday press slot conversation appears with a saved recap in the reader sidebar. |
 | `daymail-contact.webp` | Iris’s contact history links to her earlier message about the uncoated moss-green cover. |
 | `daymail-reply.webp` | A suggested reply to Iris draws on previous exchanges to confirm the six-page PDF and cover stock. |
-| `daymail-sidebar.webp` | A selected email from Iris Vale sits beside her contact details, earlier exchanges and a numbered list of sent and received messages with a summary for each email. |
+| `daymail-sidebar.webp` | Iris Vale asks about Friday’s press run. The sidebar shows all three messages with their senders and summaries, her contact card, and earlier exchanges about the cover and proof pages. |
 
 ## Refresh the current sidebar poster
 

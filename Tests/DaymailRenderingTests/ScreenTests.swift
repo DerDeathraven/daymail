@@ -832,13 +832,20 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(messages.map(\.readerSender), ["Iris Vale", "Rowan Bell", "Iris Vale"])
         XCTAssertEqual(messages.map(\.savedMessageSummary), messages.map { notes[$0.id] })
         XCTAssertEqual(client.state.threadSummaryProgress?.phase, .complete)
-        let completeReader = Reader(message: selected).environmentObject(client).environmentObject(desk)
+        let earlierIDs = Set(messages.map(\.id)).subtracting([selected.id])
+        var displayedIDs = Set<String>()
+        let completeReader = ConversationReader(anchor: selected, messages: messages) { id in
+            let body = try await client.conversationMessage(id, anchorID: selected.id)
+            XCTAssertFalse(body.body.isEmpty)
+            displayedIDs.insert(id)
+            return body
+        }.environmentObject(client).environmentObject(desk)
             .environment(\.phonebookLookup, { address, _ in
                 guard address == "iris@alderpress.example" else { return .noMatch }
                 return .match(PhonebookContact(name: "Iris Vale", jobTitle: "Production editor", organization: "Alder Press"))
             })
         try await render(completeReader, width: 940, height: 910, name: "Press proof complete sidebar dark",
-                         appearance: .darkAqua, doubleResolution: true)
+                         appearance: .darkAqua, doubleResolution: true, ready: { earlierIDs.isSubset(of: displayedIDs) })
         let history = SenderProfilePanel(accountID: account.id, addresses: [iris.address], message: selected)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(.background)
             .environmentObject(client)
@@ -1934,7 +1941,8 @@ final class ScreenTests: XCTestCase {
     }
 
     private func render<V: View>(_ view: V, width: CGFloat, height: CGFloat, name: String,
-                                 appearance: NSAppearance.Name? = nil, doubleResolution: Bool = false) async throws {
+                                 appearance: NSAppearance.Name? = nil, doubleResolution: Bool = false,
+                                 ready: (() -> Bool)? = nil) async throws {
         let rect = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: rect, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         if let appearance { window.appearance = NSAppearance(named: appearance) }
@@ -1943,6 +1951,15 @@ final class ScreenTests: XCTestCase {
         let host = NSHostingView(rootView: view.withFixtureContacts().frame(width: width, height: height))
         window.contentView = host
         host.frame = rect
+        if let ready {
+            window.orderFront(nil)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            while !ready() && ContinuousClock.now < deadline {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard ready() else { return XCTFail("The visible message bodies did not finish loading") }
+        }
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         host.displayIfNeeded()
