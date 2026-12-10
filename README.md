@@ -1,5 +1,7 @@
 # Daymail
 
+**Daymail was 100% AI-developed.** I wanted a tool for my own inbox that could help me spot suspicious mail and decide what needs my attention. I’m sharing it because other people might find it useful, too. Please treat it as a personal project and double-check its suggestions before you act.
+
 A native macOS mail client for accounts already signed into Apple Mail and accounts you connect directly over IMAP/SMTP. Needs Attention brings actionable messages together across accounts. Daymail runs triage, summaries and mailbox questions on Apple silicon. Each account can keep analysis local or send uncertain cases to the OpenAI API or a signed-in Codex CLI after local redaction.
 
 ![Daymail shows the sender and explains the warning signs in a fictional parcel notice](docs/marketing/daymail-triage.webp)
