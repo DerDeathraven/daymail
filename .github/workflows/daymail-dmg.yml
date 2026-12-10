@@ -41,7 +41,7 @@ jobs:
         run: scripts/build.sh -onlyUsePackageVersionsFromResolvedFile CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
       - name: Test the native reader and composer
         run: |
-          xcodebuild -project Daymail.xcodeproj -scheme DaymailRendering -configuration Release \
+          xcodebuild -project Daymail.xcodeproj -scheme DaymailRendering -configuration Debug \
             -destination 'platform=macOS,arch=arm64' -derivedDataPath build \
             -clonedSourcePackagesDirPath .build/xcode-packages -onlyUsePackageVersionsFromResolvedFile \
             -jobs 4 test
