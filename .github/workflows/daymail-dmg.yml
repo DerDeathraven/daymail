@@ -1,0 +1,120 @@
+name: Daymail DMG
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Serialize promotions. GitHub may coalesce pending pushes while a build is running.
+concurrency:
+  group: daymail-dmg-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    environment: daymail-release
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    outputs:
+      signed: ${{ steps.sign.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the Metal compiler
+        run: |
+          xcodebuild -version
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
+      - name: Test synthetic mail and check the handbook
+        run: |
+          python3 scripts/docs.py --check
+          node --test Packages/MailTransportKit/Tests/AppleMailAutomation/AppleMail.test.js
+          swift test --package-path Packages/MailStore
+      - name: Build Daymail for Apple silicon
+        run: scripts/build.sh -onlyUsePackageVersionsFromResolvedFile CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
+      - name: Test the native reader and composer
+        run: |
+          xcodebuild -project Daymail.xcodeproj -scheme DaymailRendering -configuration Release \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath build \
+            -clonedSourcePackagesDirPath .build/xcode-packages -onlyUsePackageVersionsFromResolvedFile \
+            -jobs 4 test
+      - name: Package a preview
+        if: vars.DAYMAIL_PUBLIC_RELEASES != 'true'
+        run: scripts/package-dmg.sh --preview build/Build/Products/Release/Daymail.app build/distribution
+      - name: Sign, notarize and verify the release
+        id: sign
+        if: vars.DAYMAIL_PUBLIC_RELEASES == 'true'
+        env:
+          DAYMAIL_CERTIFICATE_P12: ${{ secrets.DAYMAIL_CERTIFICATE_P12 }}
+          DAYMAIL_CERTIFICATE_PASSWORD: ${{ secrets.DAYMAIL_CERTIFICATE_PASSWORD }}
+          DAYMAIL_NOTARY_KEY_P8: ${{ secrets.DAYMAIL_NOTARY_KEY_P8 }}
+          DAYMAIL_NOTARY_KEY_ID: ${{ secrets.DAYMAIL_NOTARY_KEY_ID }}
+          DAYMAIL_NOTARY_ISSUER_ID: ${{ secrets.DAYMAIL_NOTARY_ISSUER_ID }}
+        run: scripts/release/ci-sign-dmg.sh build/Build/Products/Release/Daymail.app build/distribution
+      - name: Save the verified disk image and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: daymail-dmg-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/distribution/*.dmg
+            build/distribution/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # Re-running only this job still downloads the successful package job's artifact.
+          pattern: daymail-dmg-${{ github.run_id }}-*
+          path: artifacts
+      - name: Publish the verified image as the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.package.outputs.signed }}
+        run: |
+          set -euo pipefail
+          # Each whole-workflow retry has its own immutable artifact and release tag.
+          artifact="$(find artifacts -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          cd "$artifact"
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
+          latest="$(sed -nE 's/^daymail-(signed|preview)-([0-9]+)-[0-9]+$/\2/p' <<< "$releases" | sort -n | tail -1)"
+          if (( ${latest:-0} > GITHUB_RUN_NUMBER )); then
+            echo "A newer build is already available."
+            exit 0
+          fi
+          if [[ "$SIGNED" == true ]]; then
+            sha256sum --check Daymail.dmg.sha256
+            channel=signed
+            title="Daymail build $GITHUB_RUN_NUMBER"
+            status="Signed with Developer ID and notarized by Apple."
+          else
+            if grep -q '^daymail-signed-' <<< "$releases"; then
+              echo "A signed release already exists. Restore release signing to update the public download." >&2
+              exit 1
+            fi
+            sha256sum --check Daymail-preview.dmg.sha256
+            mv Daymail-preview.dmg Daymail.dmg
+            sha256sum Daymail.dmg > Daymail.dmg.sha256
+            channel=preview
+            title="Daymail Preview $GITHUB_RUN_NUMBER (unnotarized)"
+            status="Preview build with an ad-hoc signature. Apple has not notarized this download or verified its developer. macOS Gatekeeper may block opening it."
+          fi
+          test -s Daymail.dmg
+          tag="daymail-$channel-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" Daymail.dmg Daymail.dmg.sha256 --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --latest --title "$title" \
+            --notes "$status For Apple silicon Macs running macOS 26 or later. Built from $GITHUB_SHA."
