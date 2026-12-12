@@ -16,6 +16,14 @@ struct Reader: View {
     }
 }
 
+/// The one-based index displayed by the visible conversation inspector.
+struct ConversationPositionKey: PreferenceKey {
+    static var defaultValue: Int? { nil }
+    static func reduce(value: inout Int?, nextValue: () -> Int?) {
+        if let position = nextValue() { value = position }
+    }
+}
+
 private struct ThreadSummaryHeader: View {
     let anchorID: String
     let progress: ThreadSummaryProgress?
@@ -46,6 +54,7 @@ private struct ThreadSummaryHeader: View {
                         .accessibilityLabel("Current message")
                         .accessibilityValue("\(position.current) of \(position.total)")
                         .accessibilityIdentifier("conversation.position")
+                        .preference(key: ConversationPositionKey.self, value: position.current)
                 }
                 if let progress { ThreadSummaryControl(anchorID: anchorID, progress: progress) }
             }

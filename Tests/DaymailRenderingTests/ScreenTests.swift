@@ -498,10 +498,12 @@ final class ScreenTests: XCTestCase {
                                                                   total: items.count, promoted: 5, phase: .queued(ahead: 2))
         client.state.modelInstalled = true
         var loaded = Set<String>()
+        let displayedPosition = Mutex<Int?>(nil)
         let reader = ConversationReader(anchor: anchor, messages: items) { id in
             loaded.insert(id)
             return try XCTUnwrap(items.first { $0.id == id })
         }.environmentObject(client).environmentObject(desk)
+            .onPreferenceChange(ConversationPositionKey.self) { index in displayedPosition.withLock { $0 = index } }
         let healthy = ConversationReader(anchor: items[2], messages: items) { id in
             try XCTUnwrap(items.first { $0.id == id })
         }.environmentObject(client).environmentObject(desk)
@@ -571,15 +573,6 @@ final class ScreenTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        func counterImage() throws -> Data {
-            // Isolate the current-message counter from the animated queue icon on its right.
-            let rect = NSRect(x: host.bounds.maxX - 78, y: host.isFlipped ? host.bounds.minY : host.bounds.maxY - 24,
-                              width: 35, height: 24)
-            host.displayIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
-            host.cacheDisplay(in: rect, to: bitmap)
-            return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        }
         window.makeKey()
         func jump(_ digit: String, keyCode: UInt16) throws {
             let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
@@ -595,7 +588,8 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(reachedNewest, "The first shortcut should jump to the newest sent email at the top.")
         checkSidebar()
         try attachReader("Thread before scrolling")
-        let initialCounter = try counterImage()
+        let counterAtNewest = try await waitUntil { displayedPosition.withLock { $0 == 1 } }
+        XCTAssertTrue(counterAtNewest, "The inspector should show message 1 after the jump.")
         let mainScroll = try XCTUnwrap(timeline(in: host))
         let timelineSettled = try await waitForLayout(of: XCTUnwrap(mainScroll.documentView))
         XCTAssertTrue(timelineSettled)
@@ -631,7 +625,7 @@ final class ScreenTests: XCTestCase {
         let scrolled = try await waitUntil { mainScroll.documentVisibleRect.minY - start > mainScroll.bounds.height }
         XCTAssertTrue(scrolled, "Wheel offsets \(start), \(offsetDuringGesture), \(mainScroll.documentVisibleRect.minY); "
                       + "\(delivered) events at \(eventLocation), intended point \(gutter).")
-        let counterAdvanced = try await waitUntil { try counterImage() != initialCounter }
+        let counterAdvanced = try await waitUntil { displayedPosition.withLock { ($0 ?? 0) > 1 } }
         XCTAssertTrue(counterAdvanced, "The visible index should follow the wheel gesture.")
         checkSidebar()
         try attachReader("Thread after scrolling")
