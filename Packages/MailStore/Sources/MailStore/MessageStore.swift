@@ -21,6 +21,7 @@ public enum MailFilter: Sendable {
   case all, inbox, annoyance
   case account(UUID)
   case accountInbox(UUID)
+  case unreadInbox(account: UUID?, day: DateInterval)
   case attention, review
   case folder(UUID, String)
   case flagged
@@ -775,6 +776,13 @@ public actor MessageStore: MailRepository {
       clause = "id IN (SELECT message_id FROM annoyance_matches) AND annoyance_disposition=1"
     case .all: clause = "1"
     case .inbox: clause = "lower(folder)='inbox'"
+    case let .unreadInbox(account, day):
+      clause = "lower(folder)='inbox' AND seen=0 AND stamp>=? AND stamp<?"
+      bind = [.number(Int64(day.start.timeIntervalSince1970)), .number(Int64(day.end.timeIntervalSince1970))]
+      if let account {
+        clause += " AND account=?"
+        bind.append(.text(account.uuidString))
+      }
     case .account(let id):
       clause = "account=?"
       bind = [.text(id.uuidString)]

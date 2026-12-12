@@ -283,6 +283,24 @@ public struct FilingRule: Identifiable, Hashable, Codable, Sendable {
     public init() {}
 }
 
+public struct FilingSuggestion: Identifiable, Sendable {
+    public struct ID: Hashable, Sendable {
+        public let account, sender, subject, destination: String
+    }
+    public let id: ID
+    public let exampleID: String
+    public var count: Int
+
+    public func draft(availableFolders: [String]) -> FilingRule {
+        var rule = FilingRule()
+        rule.accountID = id.account
+        rule.sender = id.sender
+        rule.exactSubject = id.subject
+        rule.destination = availableFolders.contains(id.destination) ? id.destination : ""
+        return rule
+    }
+}
+
 public struct AuditItem: Identifiable, Hashable, Codable, Sendable {
     public var id = UUID().uuidString
     public var date = Date()
@@ -340,6 +358,7 @@ public struct ClientState: Sendable {
     public var profileRevision = 0
     public var mailSummaryRevision = 0
     public var accounts: [AccountMailbox] = []
+    public var unreadTodayByAccount: [String: Int] = [:]
     public var appleMailAccounts: [AppleMailAccountChoice] = []
     public var messages: [MessageItem] = []
     public var selected: MessageItem? {
@@ -387,7 +406,8 @@ public enum ClientAction: Sendable {
     case start, dismissWelcome, synchronize, searchServer
     case discoverAppleMailAccounts
     case connectAppleMailAccount(id: String, address: String)
-    case list(MailScope, query: String, more: Bool, risk: TriageBand? = nil, sort: MailListSort = .newest), open(String)
+    case list(MailScope, query: String, more: Bool, risk: TriageBand? = nil, sort: MailListSort = .newest,
+              unreadToday: Bool = false), open(String)
     case saveAccount(AccountSettings, password: String), removeAccount(String)
     case editServerDraft(String)
     case saveDraft(ComposeDraft), discardDraft(String), send(ComposeDraft)

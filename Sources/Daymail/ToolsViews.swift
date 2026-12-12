@@ -302,43 +302,65 @@ struct RulesView: View {
     @EnvironmentObject private var desk: Desk
     @State private var removal: FilingRule?
 
+    @State private var suggestions: [FilingSuggestion]?
+    @State private var loadError: String?
+    @State private var reload = 0
+
+    private struct SuggestionQuery: Equatable {
+        let account: String?
+        let rules: [FilingRule]
+        let foldersByAccount: [String: [String]]
+        let reload: Int
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(client.state.evaluationStatus.isEmpty ? "Choose a destination for recurring mail or review AI folder suggestions." : client.state.evaluationStatus)
-                    .font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 16) {
+                Picker("Filing rules", selection: $desk.rulesTab) {
+                    Text("Suggestions").tag(RulesTab.suggestions)
+                    Text("Saved Rules").tag(RulesTab.saved)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
+                Picker("Account", selection: $desk.ruleAccount) {
+                    Text("All accounts").tag(nil as String?)
+                    ForEach(client.state.accounts) { account in
+                        Text(account.settings.name.isEmpty ? account.settings.address : account.settings.name)
+                            .tag(Optional(account.id))
+                    }
+                }.labelsHidden().fixedSize()
                 Button("Add Rule…", systemImage: "plus") {
                     var rule = FilingRule()
-                    rule.accountID = client.state.accounts.first?.id ?? ""
+                    rule.accountID = desk.ruleAccount ?? client.state.accounts.first?.id ?? ""
                     desk.sheet = .rule(rule)
                 }.disabled(client.state.accounts.isEmpty)
             }.padding()
             Divider()
-            if client.state.rules.isEmpty {
-                ContentUnavailableView("No filing rules", systemImage: "arrow.triangle.branch",
-                                       description: Text("Add a rule here or create one from a message."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List(client.state.rules) { rule in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(rule.sender).font(.headline)
-                            if let subject = rule.exactSubject {
-                                Text("Subject matches “\(subject)”").font(.callout).lineLimit(2)
-                            } else {
-                                Text(rule.category.isEmpty ? "Any AI category" : "AI category · " + rule.category)
-                                    .font(.callout)
-                            }
-                            Label(rule.destination, systemImage: "folder").font(.callout)
-                            if let account = desk.account(rule.accountID) { Text(account.address).font(.caption).foregroundStyle(.secondary) }
+            if desk.rulesTab == .suggestions {
+                suggestionsList
+                    .task(id: SuggestionQuery(account: desk.ruleAccount, rules: client.state.rules,
+                                              foldersByAccount: Dictionary(uniqueKeysWithValues: client.state.accounts.map { ($0.id, $0.folders) }),
+                                              reload: reload)) {
+                        do {
+                            loadError = nil
+                            let result = try await client.filingSuggestions(account: desk.ruleAccount)
+                            try Task.checkCancellation()
+                            suggestions = result
+                        } catch {
+                            if !Task.isCancelled { loadError = error.localizedDescription }
                         }
-                        Spacer()
-                        Text(rule.enabled ? "Approved" : "Unapproved").font(.caption).foregroundStyle(.secondary)
-                        Button("Edit…") { desk.sheet = .rule(rule) }
-                        Button(role: .destructive) { removal = rule } label: { Label("Delete rule", systemImage: "trash") }.labelStyle(.iconOnly)
-                    }.padding(.vertical, 4)
-                }
+                    }
+                    .onChange(of: client.state.busy) { _, busy in if !busy { reload += 1 } }
+                    .onChange(of: desk.ruleAccount) { _, _ in suggestions = nil }
+            } else {
+                savedRules
+            }
+        }
+        .onChange(of: client.state.accounts.map(\.id), initial: true) { _, ids in
+            if let account = desk.ruleAccount, !ids.contains(account) { desk.ruleAccount = nil }
+        }
+        .toolbar {
+            if desk.rulesTab == .suggestions {
+                Button("Refresh Suggestions", systemImage: "arrow.clockwise") { reload += 1 }
             }
         }
         .confirmationDialog("Delete this filing rule?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
@@ -346,6 +368,81 @@ struct RulesView: View {
             Button("Delete Rule", role: .destructive) { Task { await desk.run(.removeRule(rule.id)) } }
         }
     }
+
+    @ViewBuilder private var suggestionsList: some View {
+        if let loadError {
+            ContentUnavailableView("Couldn’t load suggestions", systemImage: "exclamationmark.triangle",
+                                   description: Text(loadError))
+        } else if let suggestions {
+            if suggestions.isEmpty {
+                ContentUnavailableView("No filing suggestions", systemImage: "folder",
+                    description: Text("Suggestions appear when assessed inbox mail has a proposed folder and no matching saved rule."))
+            } else {
+                List(suggestions) { suggestion in
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(verbatim: suggestion.id.subject).font(.headline)
+                            Text(verbatim: suggestion.id.sender).foregroundStyle(.secondary)
+                            Label(suggestion.id.destination, systemImage: "folder")
+                            Text(verbatim: desk.account(suggestion.id.account)?.address ?? "").foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Text(suggestion.count == 1 ? "1 match" : "\(suggestion.count) matches").foregroundStyle(.secondary)
+                            Button("View example") { desk.location = .ruleExample(suggestion.exampleID) }.buttonStyle(.link)
+                        }
+                        Button("Review rule…") {
+                            let draft = suggestion.draft(availableFolders: client.filingFolders(for: suggestion.id.account))
+                            desk.sheet = .rule(draft, reviewingSuggestion: true)
+                        }
+                    }.padding(.vertical, 7)
+                }
+            }
+        } else {
+            ProgressView("Loading suggestions…").frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var savedRules: some View {
+        List {
+            ForEach(client.state.accounts.filter { desk.ruleAccount == nil || $0.id == desk.ruleAccount }) { account in
+                Section {
+                    HStack {
+                        Text(account.settings.automation ? "Automatic filing on" : "Automatic filing off")
+                        Spacer()
+                        Button("Account Settings…") { desk.sheet = .account(account.settings) }.buttonStyle(.link)
+                    }
+                    let rules = client.state.rules.filter { $0.accountID == account.id }
+                    if rules.isEmpty {
+                        Text("No saved rules").foregroundStyle(.secondary)
+                    }
+                    ForEach(rules) { rule in
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: rule.sender).font(.headline)
+                                if let subject = rule.exactSubject { Text("Subject matches “\(subject)”") }
+                                else { Text(rule.category.isEmpty ? "Any AI category" : "AI category · " + rule.category) }
+                                Label(rule.destination, systemImage: "folder")
+                            }
+                            Spacer()
+                            Text(client.filingStatus(for: rule)).foregroundStyle(.secondary)
+                            Button("Edit…") { desk.sheet = .rule(rule) }
+                            Button(role: .destructive) { removal = rule } label: {
+                                Label("Delete rule", systemImage: "trash")
+                            }.labelStyle(.iconOnly)
+                        }.padding(.vertical, 5)
+                    }
+                } header: { Text(verbatim: account.settings.address) }
+            }
+        }
+        .overlay {
+            if client.state.accounts.isEmpty {
+                ContentUnavailableView("No connected accounts", systemImage: "tray",
+                                       description: Text("Connect a mailbox to set up filing rules."))
+            }
+        }
+    }
+
 }
 
 extension FilingRule {
@@ -363,7 +460,10 @@ struct RuleEditor: View {
     @State private var subject: String
     @State private var errorText = ""
     @State private var saving = false
-    init(rule: FilingRule) {
+    let reviewingSuggestion: Bool
+    @State private var approval: Bool?
+    init(rule: FilingRule, reviewingSuggestion: Bool = false) {
+        self.reviewingSuggestion = reviewingSuggestion
         _rule = State(initialValue: rule)
         _matchesSubject = State(initialValue: rule.exactSubject != nil)
         _subject = State(initialValue: rule.exactSubject ?? "")
@@ -393,12 +493,29 @@ struct RuleEditor: View {
                 }
                 Picker("Destination", selection: $rule.destination) {
                     Text("Choose a folder").tag("")
-                    ForEach(client.state.accounts.first { $0.id == rule.accountID }?.folders ?? [], id: \.self) { path in Text(path).tag(path) }
+                    ForEach(client.filingFolders(for: rule.accountID), id: \.self) { path in Text(path).tag(path) }
                 }
-                Toggle("Approve this rule", isOn: $rule.enabled)
+                if reviewingSuggestion {
+                    if rule.destination.isEmpty {
+                        Text(client.filingFolders(for: rule.accountID).isEmpty
+                             ? "Expand this account in the sidebar and choose New Folder to add a destination."
+                             : "Choose an existing filing folder for this account.").foregroundStyle(.secondary)
+                    }
+                    Picker("Approval", selection: $approval) {
+                        Text("Choose…").tag(nil as Bool?)
+                        Text("Approve rule").tag(Optional(true))
+                        Text("Save unapproved").tag(Optional(false))
+                    }
+                } else {
+                    Toggle("Approve this rule", isOn: $rule.enabled)
+                }
                 if matchesSubject {
-                    Text("With automatic filing enabled for this account, new matches move to your chosen folder. Local AI keeps important, suspicious or uncertain mail in the inbox.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    let automatic = client.state.accounts.first { $0.id == rule.accountID }?.settings.automation == true
+                    LabeledContent("Account automatic filing", value: automatic ? "On" : "Off")
+                    Text(automatic
+                         ? "Approved rules can file new matches after Daymail checks their risk and importance."
+                         : "Turn on automatic filing in Account Settings to file eligible new matches.")
+                        .font(.callout).foregroundStyle(.secondary)
                 } else {
                     Text("Daymail suggests this folder when the sender and category match.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -411,6 +528,7 @@ struct RuleEditor: View {
                 Button("Save Rule") {
                     saving = true
                     var savedRule = rule
+                    if let approval { savedRule.enabled = approval }
                     savedRule.sender = rule.sender.trimmingCharacters(in: .whitespacesAndNewlines)
                     savedRule.exactSubject = matchesSubject ? subject : nil
                     if matchesSubject { savedRule.category = "" }
@@ -420,12 +538,13 @@ struct RuleEditor: View {
                     }
                 }.disabled(saving || rule.sender.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                            || (matchesSubject && subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                           || rule.destination.isEmpty || rule.accountID.isEmpty)
+                           || !client.filingFolders(for: rule.accountID).contains(rule.destination) || rule.accountID.isEmpty
+                           || (reviewingSuggestion && approval == nil))
                     .keyboardShortcut(.defaultAction)
             }
         }.padding(24).frame(width: 490)
-        .onChange(of: rule.accountID) { _, _ in rule.destination = "" }
-        .onChange(of: matchesSubject) { _, _ in rule.enabled = false }
+        .onChange(of: rule.accountID) { _, _ in rule.destination = ""; approval = nil }
+        .onChange(of: matchesSubject) { _, _ in rule.enabled = false; approval = nil }
     }
 }
 

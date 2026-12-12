@@ -97,6 +97,12 @@ final class DaymailUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["onboarding.addAccount"].waitForExistence(timeout: 20))
             XCTAssertFalse(later.exists)
+            app.menuBars.menuBarItems["Mailbox"].click()
+            app.menuItems["Filing Rules…"].click()
+            XCTAssertTrue(app.staticTexts["No filing suggestions"].waitForExistence(timeout: 5))
+            if !app.staticTexts["Ask Mail"].firstMatch.exists {
+                app.buttons["Tools"].firstMatch.click()
+            }
             app.staticTexts["Ask Mail"].firstMatch.click()
             XCTAssertTrue(app.staticTexts["Ask about your mail"].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["Ask"].firstMatch.isEnabled)

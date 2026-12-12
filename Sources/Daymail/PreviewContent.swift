@@ -28,7 +28,7 @@ struct MessageBody: View {
     var earlierSnippet: String?
     var compactPreview = false
     @State private var formatError: String?
-    @State private var htmlHeight: CGFloat = 32
+    @State private var htmlLayout: (messageID: String, height: CGFloat)?
     @State private var hasRemoteImages = false
     @State private var hasHTMLQuotedHistory = false
     @State private var preparedFold: (request: PlainTextFold, text: String?)?
@@ -75,16 +75,24 @@ struct MessageBody: View {
                             .help("Load remote images for this message.")
                             .accessibilityIdentifier("message.showImages")
                     }
-                    SafeMailHTML(html: html, style: style, inlineImages: message.inlineImages,
-                                 showsRemoteImages: display.showsRemoteImages,
-                                 remoteImagesFound: { hasRemoteImages = $0 }, openLink: openLink,
-                                 heightChanged: { htmlHeight = $0 }, failure: { reason in
-                        formatError = reason
-                        display.isPlain = true
-                    }, hidesQuotedHistory: canFoldHistory && !display.showsQuotedHistory,
-                                 quotedHistoryFound: { hasHTMLQuotedHistory = $0 })
-                    .frame(maxWidth: .infinity)
-                    .frame(height: htmlHeight)
+                    let hidesHistory = canFoldHistory && !display.showsQuotedHistory
+                    let measured = htmlLayout?.messageID == message.id ? htmlLayout?.height : nil
+                    ZStack(alignment: .topLeading) {
+                        SafeMailHTML(html: html, style: style, inlineImages: message.inlineImages,
+                                     showsRemoteImages: display.showsRemoteImages,
+                                     remoteImagesFound: { hasRemoteImages = $0 }, openLink: openLink,
+                                     heightChanged: { htmlLayout = (message.id, $0) }, failure: { reason in
+                            formatError = reason
+                            display.isPlain = true
+                        }, hidesQuotedHistory: hidesHistory, quotedHistoryFound: { hasHTMLQuotedHistory = $0 })
+                            .id(message.id)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: measured ?? 32)
+                            .opacity(measured == nil ? 0 : 1)
+                            .accessibilityHidden(measured == nil)
+                            .allowsHitTesting(measured != nil)
+                        if measured == nil { formattedPreview(hidesHistory: hidesHistory) }
+                    }
                 } else {
                     plainText
                 }
@@ -125,6 +133,19 @@ struct MessageBody: View {
         else { openURL(url) }
     }
 
+    @ViewBuilder private func formattedPreview(hidesHistory: Bool) -> some View {
+        // Flattened text can lose the HTML markers that identify quoted replies.
+        // In that case wait for the renderer to apply the conversation's visibility setting.
+        let text = message.body.isEmpty ? message.snippet : message.body
+        let excerpt = hidesHistory ? "" : text.prefix(800).trimmingCharacters(in: .whitespacesAndNewlines)
+        if excerpt.isEmpty {
+            ProgressView("Formatting message…").controlSize(.small)
+        } else {
+            Text(verbatim: excerpt).font(.body).lineSpacing(4).lineLimit(6)
+                .textSelection(.enabled)
+        }
+    }
+
     private var plainText: some View {
         let fullText = message.body.isEmpty ? (message.snippet.isEmpty ? "No displayable text." : message.snippet) : message.body
         let request = canFoldHistory ? PlainTextFold(body: message.body, earlierSnippet: earlierSnippet ?? "") : nil
@@ -142,7 +163,7 @@ struct MessageBody: View {
             if let formatError { Text(formatError).font(.caption).foregroundStyle(.secondary) }
             if folded != nil { historyButton }
             Text(verbatim: visibleText)
-                .textSelection(.enabled).font(.body).lineSpacing(4)
+                .textSelection(.enabled).font(.system(size: 16)).lineSpacing(5)
         }
         .task(id: request) {
             guard let request else { preparedFold = nil; return }

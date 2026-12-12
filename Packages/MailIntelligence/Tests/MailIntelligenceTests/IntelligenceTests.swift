@@ -416,7 +416,8 @@ final class IntelligenceTests: XCTestCase {
                               text: "project meeting private-note@example.org https://private.test/MARKER", sourceAuthor: .owner)
     let target = MessageEvidence(id: "PRIVATE-TARGET-ID", sender: "Sender", subject: "Invoice",
                                  body: "Please review the invoice.", replyAuthor: .correspondent)
-    let local = LocalStub(["invalid", redaction, redaction])
+    let codexRedaction = #"{"message1":"project meeting private-note@example.org https://private.test/MARKER","message2":"review the invoice"}"#
+    let local = LocalStub(["invalid", redaction, codexRedaction])
     let api = CloudStub(output: remoteAnswer), codex = CodexStub([.success(remoteAnswer)])
     let (engine, _, _) = try harness(local: local, cloud: api, codex: codex)
     for mode in [AIMode.hybrid, .codex] {
@@ -567,7 +568,8 @@ final class IntelligenceTests: XCTestCase {
     let echo = #"{"text":"We need to change the delivery date for this order before tomorrow.","references":[2],"uncertain":false}"#
     for mode in [AIMode.codex, .hybrid] {
       let cli = CodexStub([.success(echo)])
-      let local = LocalStub(mode == .codex ? [redaction] : [echo, redaction])
+      let codexRedaction = #"{"message1":"Please confirm the date.","message2":"Change delivery date."}"#
+      let local = LocalStub(mode == .codex ? [codexRedaction] : [echo, redaction])
       let (engine, cloud, _) = try harness(local: local, cloud: CloudStub(output: echo), codex: cli)
       let result = await engine.suggestReply(messages: mail, settings: .init(mode: mode), apiKey: "test")
       XCTAssertEqual(result.source, .review)
@@ -658,6 +660,47 @@ final class IntelligenceTests: XCTestCase {
     XCTAssertEqual(safe.turns, [.init(instruction: "friendly tone", body: "please review the project")])
   }
 
+  func testInstalledModelAnonymizesReplyAndRevisionWithLongAccountGuidance() async throws {
+    guard let cache = ProcessInfo.processInfo.environment["MAIL_REPLY_MODEL_CACHE"] else {
+      throw XCTSkip("Set MAIL_REPLY_MODEL_CACHE to the installed model directory.")
+    }
+    let runtime = EmbeddedModel(directory: URL(fileURLWithPath: cache))
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let output = #"{"text":"I can review this tomorrow.","references":[3],"uncertain":false}"#
+    let codex = CodexStub([.success(output), .success(output)])
+    let engine = try IntelligenceEngine(directory: root, embedded: runtime, local: runtime, cloud: CloudStub(), codex: codex)
+    let guidance = String(String(repeating: "Write a short friendly reply in German. Our team reviews invoices. ", count: 60).prefix(3950))
+    let earlier = MessageEvidence(id: "earlier", sender: "owner@example.test", subject: "Invoice", body: "Can you resend the invoice?")
+    let note = SavedReplyNote(.messageSummary, sourceID: sample.id, text: "The sender requests an invoice review.")
+    for instruction in ["", "Make the reply shorter and offer Thursday."] {
+      let start = Date()
+      let answer = await engine.suggestReply(messages: [earlier, sample], settings: .init(mode: .codex), apiKey: nil,
+        basePrompt: guidance, draftBody: instruction.isEmpty ? "" : "Thank you for the invoice.",
+        turns: instruction.isEmpty ? [] : [.init(instruction: "", body: "I can review this tomorrow.")],
+        instruction: instruction, savedNotes: [note])
+      print("Synthetic reply redaction elapsed: \(-start.timeIntervalSinceNow)s")
+      XCTAssertEqual(answer.source, .codex, answer.text)
+      XCTAssertEqual(answer.citations, [sample.id])
+    }
+    let requests = await codex.requests
+    XCTAssertEqual(requests.count, 2)
+    for (index, request) in requests.enumerated() {
+      let payload = String(decoding: request.stdin, as: UTF8.self)
+      for secret in ["greta", "example.co.uk", "example.com", "local-private-id", "tracking="] {
+        XCTAssertFalse(payload.localizedCaseInsensitiveContains(secret))
+      }
+      let input = try XCTUnwrap(payload.components(separatedBy: "Supplied data (JSON):\n").last)
+      let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
+      XCTAssertEqual((fields["messages"] as? [[String: Any]])?.count, 3)
+      XCTAssertFalse(try XCTUnwrap(fields["ownerContext"] as? String).isEmpty)
+      if index == 1 {
+        let revision = try XCTUnwrap(fields["replyContext"] as? [String: Any])
+        XCTAssertFalse(try XCTUnwrap(revision["instruction"] as? String).isEmpty)
+      }
+    }
+  }
+
   func testCodexAlwaysWritesRepliesAfterLocalAnonymization() async throws {
     let writing = "friendly tone. password: GUIDANCECANARY"
     let context = ReplyContext(draftBody: "Project meeting. token: DRAFTCANARY",
@@ -667,9 +710,12 @@ final class IntelligenceTests: XCTestCase {
       subject: "Private invoice", body: "Please review the invoice. https://private.example.com/PRIVATEPATH",
       attachments: [.init(mimeType: "application/octet-stream", data: Data("ATTACHMENTCANARY".utf8))])
     let excerpt = "Please review the invoice from Greta Fischer <greta@tenant.example.co.uk>. token: MAILCANARY"
-    let firstInput: [String: Any] = ["excerpts": [excerpt], "question": "", "ownerContext": writing]
-    var revisionInput = firstInput
-    revisionInput["replyContext"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(context))
+    let firstInput = ["message1": excerpt, "guidance": writing]
+    var revisionInput: [String: String] = [:]
+    revisionInput["draft"] = context.draftBody
+    revisionInput["edit0"] = context.turns[0].instruction
+    revisionInput["proposal0"] = context.turns[0].body
+    revisionInput["revision"] = context.instruction
     let inputs = try [firstInput, revisionInput].map {
       String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self)
     }
@@ -687,10 +733,12 @@ final class IntelligenceTests: XCTestCase {
     }
     let prompts = await local.prompts, localInputs = await local.inputs
     XCTAssertEqual(prompts.count, 2)
-    XCTAssertTrue(prompts.allSatisfy { $0.hasPrefix(AITask.redactionInstructions) })
+    XCTAssertTrue(prompts.allSatisfy { $0 == IntelligenceEngine.replyRedactionInstructions })
     XCTAssertTrue(prompts.allSatisfy { !$0.contains(PrivacyFilter.Redacted.excerptPlaceholder) })
     XCTAssertTrue(prompts.allSatisfy { !$0.contains("CANARY") })
-    XCTAssertTrue(localInputs.allSatisfy { $0.contains("GUIDANCECANARY") })
+    XCTAssertTrue(localInputs[0].contains("GUIDANCECANARY"))
+    let revisionFields = try JSONDecoder().decode([String: String].self, from: Data(localInputs[1].utf8))
+    XCTAssertEqual(Set(revisionFields.keys), ["draft", "revision", "edit0", "proposal0"])
     let requests = await codex.requests, history = try await engine.cloudHistory()
     XCTAssertEqual(requests.count, 2)
     XCTAssertEqual(history.map(\.payload), requests.reversed().map { String(decoding: $0.stdin, as: UTF8.self) })
@@ -713,6 +761,31 @@ final class IntelligenceTests: XCTestCase {
     XCTAssertEqual(calls, 0)
   }
 
+  func testCodexRevisionRechecksChangedSourcesAndNeverReusesAnEarlierDraft() async throws {
+    let output = #"{"text":"I can review this.","references":[1],"uncertain":false}"#
+    let sourceOnly = #"{"message1":"review invoice","guidance":"friendly"}"#
+    let withDraft = #"{"message1":"review invoice","guidance":"friendly","draft":"project meeting"}"#
+    let revised = #"{"message1":"review invoice","guidance":"friendly","revision":"shorter"}"#
+    let settings = AISettings(mode: .codex)
+    for change in ["source ID", "body", "guidance", "previous draft"] {
+      let earlierDraft = change == "previous draft" ? "Project meeting." : ""
+      let local = LocalStub([earlierDraft.isEmpty ? sourceOnly : withDraft, revised])
+      let cli = CodexStub([.success(output), .success(output)])
+      let (engine, _, _) = try harness(local: local, codex: cli)
+      let first = await engine.suggestReply(messages: [sample], settings: settings, apiKey: nil,
+        basePrompt: "friendly", draftBody: earlierDraft)
+      XCTAssertEqual(first.source, .codex)
+      let target = MessageEvidence(id: change == "source ID" ? "other-local-id" : sample.id,
+        sender: sample.sender, subject: sample.subject, body: change == "body" ? "A new invoice." : sample.body)
+      let next = await engine.suggestReply(messages: [target], settings: settings, apiKey: nil,
+        basePrompt: change == "guidance" ? "formal" : "friendly", instruction: "shorter")
+      XCTAssertEqual(next.source, .codex, change)
+      let inputs = await local.inputs
+      let fields = try JSONDecoder().decode([String: String].self, from: Data(XCTUnwrap(inputs.last).utf8))
+      XCTAssertEqual(Set(fields.keys), ["message1", "guidance", "revision"], change)
+    }
+  }
+
   func testCodexSummaryAndChatEscalateUncertaintyOnly() async throws {
     let certain = #"{"text":"The invoice needs review.","references":[1],"uncertain":false}"#
     let uncertain = certain.replacingOccurrences(of: "false", with: "true")
@@ -733,7 +806,7 @@ final class IntelligenceTests: XCTestCase {
   }
 
   func testCodexNeverDispatchesUnfilledLocalRedactionTemplate() async throws {
-    let unchanged = #"{"excerpts":["Please review the invoice."],"question":"","replyContext":{"draftBody":"Anonymized text for this field","instruction":"","turns":[]}}"#
+    let unchanged = #"{"message1":"Please review the invoice.","draft":"Anonymized text for this field"}"#
     let cli = CodexStub()
     let (engine, _, _) = try harness(local: LocalStub([unchanged]), codex: cli)
     let held = await engine.suggestReply(messages: [sample], settings: .init(mode: .codex), apiKey: nil, draftBody: "I can review tomorrow.")
@@ -753,14 +826,15 @@ final class IntelligenceTests: XCTestCase {
     let owner = "friendly tone. token: OWNERCANARY"
     let redactedContext = ReplyContext(draftBody: "please review",
       turns: [.init(instruction: "shorter", body: "review the invoice")], instruction: "thursday")
-    func redaction(_ excerpts: [String]) throws -> String {
-      let validatedShape = PrivacyFilter.Redacted(excerpts: excerpts, question: "", replyContext: redactedContext,
-                                                 ownerContext: "friendly tone")
-      return String(decoding: try JSONEncoder().encode(validatedShape), as: UTF8.self)
+    let required = ["message3": "Please review the invoice.", "guidance": "friendly tone", "draft": "please review",
+                    "edit0": "shorter", "proposal0": "review the invoice", "revision": "thursday"]
+    func json(_ fields: [String: String]) throws -> String {
+      String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
     }
-    let failures = try ["not json", #"{"question":""}"#, redaction(["wrong count"]),
-                        redaction(["token: FILTEREDCANARY", "delivery update", "invoice"])]
-    let replacement = try redaction(["Please review the invoice."])
+    let replacement = try json(required)
+    // An individually keyed target can survive a missing or unusable history excerpt on the first attempt.
+    let optionalFailure = try json(required.merging(["message1": "token: FILTEREDCANARY", "message2": "delivery update"]) { $1 })
+    let failures = ["not json", #"{"question":""}"#, #"{"message1":"wrong source"}"#, optionalFailure, replacement]
     let answer = #"{"text":"Could you confirm the due date?","references":[3],"uncertain":true}"#
     for first in failures {
       let local = LocalStub([first, replacement]), cli = CodexStub([.success(answer)])
@@ -776,26 +850,24 @@ final class IntelligenceTests: XCTestCase {
       XCTAssertTrue(notices.contains { $0.localizedCaseInsensitiveContains("only the selected email") }, "\(notices)")
 
       let attempts = await local.inputs
-      XCTAssertEqual(attempts.count, 2)
+      let targetSurvived = first == optionalFailure || first == replacement
+      XCTAssertEqual(attempts.count, targetSurvived ? 1 : 2)
       func fields(_ json: String) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
       }
       let initial = try fields(XCTUnwrap(attempts.first)), retry = try fields(XCTUnwrap(attempts.last))
-      let originals = try XCTUnwrap(initial["messages"] as? [[String: Any]])
-      XCTAssertEqual(originals.map { $0["reference"] as? Int }, [1, 2, 3])
-      XCTAssertEqual(originals.first { $0["reference"] as? Int == 2 }?["savedNoteKind"] as? String, "contactInteraction")
-      let retryTargets = try XCTUnwrap(retry["messages"] as? [[String: Any]])
-      XCTAssertEqual(retryTargets.map { $0["reference"] as? Int }, [3])
-      XCTAssertEqual(retryTargets.first?["subject"] as? String, "Invoice")
-      XCTAssertEqual(retryTargets.first?["isReplyTarget"] as? Bool, true)
-      XCTAssertEqual(retry["ownerContext"] as? String, initial["ownerContext"] as? String)
-      XCTAssertEqual(retry["replyContext"] as? NSDictionary, initial["replyContext"] as? NSDictionary)
-      XCTAssertTrue(try XCTUnwrap(retry["ownerContext"] as? String).contains("friendly tone"))
-      let ownerInputs = try JSONSerialization.data(withJSONObject: XCTUnwrap(retry["replyContext"]))
-      let requested = try JSONDecoder().decode(ReplyContext.self, from: ownerInputs)
-      XCTAssertTrue(requested.draftBody.contains("Please review"))
-      XCTAssertEqual(requested.instruction.lowercased(), "thursday")
-      XCTAssertEqual(requested.turns, [.init(instruction: "shorter", body: "Review the invoice.")])
+      XCTAssertNotNil(initial["message1"])
+      XCTAssertNotNil(initial["message2"])
+      if !targetSurvived {
+        XCTAssertNil(retry["message1"])
+        XCTAssertNil(retry["message2"])
+      }
+      for key in ["message3", "guidance", "draft", "edit0", "proposal0", "revision"] {
+        XCTAssertEqual(try XCTUnwrap(retry[key] as? String), try XCTUnwrap(initial[key] as? String))
+      }
+      XCTAssertTrue(try XCTUnwrap(retry["message3"] as? String).contains("Invoice"))
+      XCTAssertTrue(try XCTUnwrap(retry["guidance"] as? String).contains("friendly tone"))
+      XCTAssertEqual(retry["revision"] as? String, "Thursday")
 
       let remote = await cli.requests, receipts = try await engine.cloudHistory(), apiCalls = await api.calls
       XCTAssertEqual(remote.count, 1)
@@ -818,15 +890,13 @@ final class IntelligenceTests: XCTestCase {
   }
 
   func testCodexReplyRecoveryFailsClosedOnInvalidTargetOrMissingOwnerFields() async throws {
-    let validContext = ReplyContext(draftBody: "please review", turns: [], instruction: "shorter")
-    let invalidResponses: [PrivacyFilter.Redacted] = [
-      .init(excerpts: ["token: FILTERED"], question: "", replyContext: validContext, ownerContext: "friendly"),
-      .init(excerpts: ["invoice"], question: "", ownerContext: "friendly"),
-      .init(excerpts: ["invoice"], question: "", replyContext: validContext),
-      .init(excerpts: ["Anonymized excerpt for message reference 2"], question: "",
-            replyContext: validContext, ownerContext: "friendly")
+    let invalid = [
+      "{",
+      #"{"message2":"token: FILTERED","draft":"please review","revision":"shorter","guidance":"friendly"}"#,
+      #"{"message2":"invoice","guidance":"friendly"}"#,
+      #"{"message2":"invoice","draft":"please review","revision":"shorter"}"#,
+      #"{"message2":"Anonymized excerpt for message reference 2","guidance":"friendly","draft":"review","revision":"shorter"}"#
     ]
-    let invalid = try ["{"] + invalidResponses.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
     let earlier = MessageEvidence(id: "history", sender: "Owner", subject: "History", body: "Delivery update.")
     for retry in invalid {
       let local = LocalStub(["invalid", retry, redacted]), cli = CodexStub()
@@ -849,7 +919,7 @@ final class IntelligenceTests: XCTestCase {
     let note = SavedReplyNote(.messageSummary, sourceID: "note", text: "Earlier message.")
     for reference in [1, 2] {
       let output = #"{"text":"I can review this.","references":[3,\#(reference)],"uncertain":false}"#
-      let local = LocalStub(["invalid", redacted]), cli = CodexStub([.success(output)])
+      let local = LocalStub(["invalid", #"{"message3":"invoice"}"#]), cli = CodexStub([.success(output)])
       let (engine, _, _) = try harness(local: local, codex: cli)
       let held = await engine.suggestReply(messages: [earlier, sample], settings: .init(mode: .codex),
         apiKey: nil, savedNotes: [note])
@@ -893,7 +963,8 @@ final class IntelligenceTests: XCTestCase {
   }
 
   func testCodexReplyFailsClosedOnMissingRedactionsRevocationAndInvalidCitations() async throws {
-    let local = LocalStub([redacted, redacted, redacted, redacted, "{}"])
+    let excerpt = #"{"message1":"Review invoice"}"#
+    let local = LocalStub([excerpt, excerpt, excerpt, excerpt, "{}"])
     let bad = #"{"text":"An answer.","references":[9],"uncertain":false}"#
     let cli = CodexStub([.success(bad)])
     let (engine, api, _) = try harness(local: local, codex: cli)

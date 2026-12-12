@@ -89,6 +89,7 @@ private struct CachedSenderProfile: View {
     @State private var preview = SidebarHistoryPreview.contact
     @State private var loaded: Loaded?
     @State private var source: SenderInteractionItem?
+    @State private var showsEarlier = false
 
     private var isSender: Bool { message?.isProfileSender(address) == true }
     // History and domain authentication both belong to the selected message.
@@ -127,30 +128,44 @@ private struct CachedSenderProfile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if kind != .person {
+            if kind != .person && message == nil {
                 Label(kind == .newsletter ? "Newsletter" : "Company mail",
                       systemImage: kind == .newsletter ? "newspaper" : "building.2")
                     .font(.caption.weight(.medium)).foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(name).font(.headline).textSelection(.enabled)
-                    .accessibilityIdentifier("profile.name")
-                if address.caseInsensitiveCompare(name) != .orderedSame {
-                    Text(address).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            HStack(alignment: .top, spacing: 10) {
+                if message != nil {
+                    Image(systemName: identitySymbol).font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(.tint)
+                        .frame(width: 32, height: 32)
+                        .background(Color.accentColor.opacity(0.10), in: Circle())
+                        .accessibilityHidden(true)
                 }
-                if let detail = profile?.detail, !detail.isEmpty {
-                    Text(detail).font(.callout).textSelection(.enabled)
-                }
-                if isSender, let profile, let domain = client.authenticatedDomain(for: profile) {
-                    Label("Sender domain authenticated", systemImage: "checkmark.seal")
-                        .font(.caption)
-                        .help("The receiving mail service authenticated \(domain) for this message.")
-                        .accessibilityIdentifier("profile.authenticatedDomain")
-                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.headline).textSelection(.enabled)
+                        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("profile.name")
+                    if kind != .person && message != nil {
+                        Text(kind == .newsletter ? "Newsletter" : "Company mail")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if address.caseInsensitiveCompare(name) != .orderedSame {
+                        Text(address).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    if let detail = profile?.detail, !detail.isEmpty {
+                        Text(detail).font(.callout).textSelection(.enabled)
+                    }
+                }.fixedSize(horizontal: false, vertical: true)
+            }
+            if isSender, let profile, let domain = client.authenticatedDomain(for: profile) {
+                Label("Sender domain authenticated", systemImage: "checkmark.seal")
+                    .font(.callout)
+                    .help("The receiving mail service authenticated \(domain) for this message.")
+                    .accessibilityIdentifier("profile.authenticatedDomain")
             }
             if let error {
                 Text(error).font(.caption).foregroundStyle(.secondary)
             }
+            if message != nil { PhonebookContextView(address: address, foldsCard: true) }
             Divider()
             switch kind {
             case .person:
@@ -158,12 +173,23 @@ private struct CachedSenderProfile: View {
             case .company, .newsletter:
                 statistics
             }
-            PhonebookContextView(address: address)
+            if message == nil { PhonebookContextView(address: address) }
             if kind == .person, let profile, profile.history.count > 1 {
-                earlierInteractions(profile)
+                if message == nil {
+                    Text("Earlier interactions").font(.subheadline.weight(.semibold))
+                    earlierInteractions(profile)
+                } else {
+                    Divider()
+                    DisclosureGroup(isExpanded: $showsEarlier) {
+                        earlierInteractions(profile).padding(.top, 8)
+                    } label: {
+                        Label("Earlier interactions", systemImage: "clock.arrow.circlepath")
+                            .font(.subheadline.weight(.semibold))
+                    }.accessibilityIdentifier("profile.earlierInteractions")
+                }
             }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(message == nil ? 14 : 16).frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("profile.content")
         .task(id: Refresh(messageID: message?.id, revision: client.state.profileRevision, limit: preview.limit, tags: message?.smartTags)) {
             let requestedLimit = preview.limit
@@ -183,11 +209,22 @@ private struct CachedSenderProfile: View {
         }
     }
 
+    private var identitySymbol: String {
+        switch kind {
+        case .person: "person.fill"
+        case .company: "building.2"
+        case .newsletter: "newspaper"
+        }
+    }
+
     @ViewBuilder private var lastInteraction: some View {
         if let profile, let latest = profile.history.first {
-            Text("Last time you spoke").font(.subheadline.weight(.semibold))
-                .accessibilityIdentifier("profile.lastInteraction")
-            interaction(latest)
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Last time you spoke", systemImage: "clock")
+                    .labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("profile.lastInteraction")
+                interaction(latest)
+            }
         } else if error == nil {
             if current != nil {
                 Text(client.state.modelInstalled
@@ -202,7 +239,6 @@ private struct CachedSenderProfile: View {
 
     private func earlierInteractions(_ profile: SenderProfileItem) -> some View {
         LazyVStack(alignment: .leading, spacing: 12) {
-            Text("Earlier interactions").font(.subheadline.weight(.semibold))
             ForEach(profile.history.dropFirst()) { item in
                 interaction(item)
             }

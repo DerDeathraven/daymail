@@ -364,9 +364,11 @@ function send(mail, account, request) {
             message.sender = draft.from;
             message.subject = draft.subject;
             message.content = draft.text;
-            const body = String(message.content()).replace(/\r\n?/g, '\n');
-            const edited = draft.text.replace(/\r\n?/g, '\n');
-            if (message.subject() !== draft.subject || (body !== edited && body !== edited + '\n')) fail('rejected');
+            // Mail's rich text editor can append a space or paragraph break on readback.
+            const plainBody = text => text.replace(/\r\n?/g, '\n').replace(/[ \t\n]+$/, '');
+            const body = message.content();
+            if (message.subject() !== draft.subject || typeof body !== 'string' ||
+                plainBody(body) !== plainBody(draft.text)) fail('rejected');
         } else {
             message = mail.OutgoingMessage({subject: draft.subject, content: draft.text, sender: draft.from, visible: false});
             mail.outgoingMessages.push(message);
@@ -384,19 +386,29 @@ function send(mail, account, request) {
         if (original || draft.attachmentPaths.length) {
             // Depending on Mail's dictionary bridge, rich text attachments are
             // addressed through its default contents or through content explicitly.
-            let attachments;
-            try { attachments = message.content.attachments; attachments(); }
+            function attachmentCount(collection) {
+                const count = collection.length;
+                if (!Number.isSafeInteger(count) || count < 0) fail('rejected');
+                return count;
+            }
+            let attachments, count;
+            try {
+                attachments = message.content.attachments;
+                count = attachmentCount(attachments);
+            }
             catch (error) {
                 if (safeCode(error) === 'denied') throw error;
                 attachments = message.attachments;
+                count = attachmentCount(attachments);
             }
-            if (original) {
-                for (const attachment of attachments().reverse()) mail.delete(attachment);
-                if (attachments().length) fail('rejected');
+            // JXA can count and index Mail's inline attachments even when getting
+            // the entire collection returns null (empty) or raises an Apple event error.
+            if (original && count > 0) {
+                for (let i = count - 1; i >= 0; i--) mail.delete(attachments[i]);
+                if (attachmentCount(attachments) !== 0) fail('rejected');
             }
-            const initialCount = attachments().length;
             for (const path of draft.attachmentPaths) attachments.push(mail.Attachment({fileName: Path(path)}));
-            if (attachments().length !== initialCount + draft.attachmentPaths.length) fail('rejected');
+            if (attachmentCount(attachments) !== (original ? 0 : count) + draft.attachmentPaths.length) fail('rejected');
         }
         validateOwner();
         if (email(message.sender()) !== from) fail('account');

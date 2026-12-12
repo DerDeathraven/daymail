@@ -21,11 +21,23 @@ private struct ThreadSummaryHeader: View {
     let progress: ThreadSummaryProgress?
     var position: (current: Int, total: Int)?
     var messageCounts: String?
+    var expansion: Binding<Bool>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                Text(position == nil ? "Email summary" : "This conversation").font(.headline)
+            HStack(spacing: 6) {
+                if let expansion {
+                    Button { expansion.wrappedValue.toggle() } label: {
+                        HStack(spacing: 5) {
+                            title
+                            Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right")
+                                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityValue(expansion.wrappedValue ? "Expanded" : "Collapsed")
+                        .accessibilityIdentifier("conversation.disclosure")
+                } else { title }
                 Spacer(minLength: 0)
                 if let position {
                     Text("\(position.current) / \(position.total)")
@@ -40,7 +52,7 @@ private struct ThreadSummaryHeader: View {
             .lineLimit(1)
             .frame(minHeight: 24)
             if let messageCounts {
-                Text(verbatim: messageCounts).font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: messageCounts).font(.subheadline).foregroundStyle(.secondary)
             }
             if let progress {
                 Text(verbatim: progress.readerStatus)
@@ -51,6 +63,14 @@ private struct ThreadSummaryHeader: View {
                     .accessibilityIdentifier("conversation.summaryProgress")
             }
         }
+    }
+
+    private var title: some View {
+        Label(position == nil ? "Email summary" : "Conversation",
+              systemImage: position == nil ? "text.alignleft" : "bubble.left.and.bubble.right")
+            .font(.headline)
+            .labelStyle(.titleAndIcon)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -147,6 +167,7 @@ struct ConversationReader: View {
     @State private var activeID: String?
     @State private var requestedID: String?
     @State private var showingDetails = false
+    @State private var mapExpanded = true
     @State private var displays: [String: MessageDisplayState] = [:]
 
     init(anchor: MessageItem, messages chronologicalMessages: [MessageItem],
@@ -199,7 +220,7 @@ struct ConversationReader: View {
                 }
                 if !compact {
                     Divider()
-                    inspector.frame(width: min(300, max(220, available.size.width * 0.32)))
+                    inspector.frame(width: min(300, max(236, available.size.width * 0.32)))
                 }
             }
             .background {
@@ -280,7 +301,7 @@ struct ConversationReader: View {
             VStack(alignment: .leading, spacing: 0) {
                 if messages.count > 1 {
                     ConversationMap(messages: messages, anchorID: anchor.id, progress: summaryProgress, currentIndex: currentIndex,
-                                    modelInstalled: client.state.modelInstalled, jump: jump)
+                                    modelInstalled: client.state.modelInstalled, expanded: $mapExpanded, jump: jump)
                     Divider()
                 } else if !anchor.isServerDraft {
                     VStack(alignment: .leading, spacing: 8) {
@@ -290,7 +311,7 @@ struct ConversationReader: View {
                             modelSetupHint
                         }
                     }
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                     Divider()
                 }
                 let owner = client.state.accounts.first { $0.id == anchor.accountID }?.settings.address ?? ""
@@ -298,6 +319,7 @@ struct ConversationReader: View {
                                    message: anchor)
             }
         }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func jump(to id: String) {
@@ -327,7 +349,7 @@ private struct SidebarMessageRecap: View {
                 .font(.callout.weight(.semibold))
                 .lineLimit(1)
             Text(verbatim: text)
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
@@ -348,6 +370,7 @@ private struct ConversationMap: View {
     let progress: ThreadSummaryProgress?
     let currentIndex: Int
     let modelInstalled: Bool
+    @Binding var expanded: Bool
     var jump: (String) -> Void
     @FocusState private var focusedID: String?
 
@@ -361,36 +384,48 @@ private struct ConversationMap: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             let sent = messages.count(where: \.isConversationSent)
             VStack(alignment: .leading, spacing: 4) {
                 ThreadSummaryHeader(anchorID: anchorID, progress: progress, position: (currentIndex + 1, messages.count),
-                                    messageCounts: "\(messages.count) messages · \(sent) sent · \(messages.count - sent) received")
-                if !modelInstalled && visibleIndices.contains(where: { messages[$0].awaitsReaderRecap }) {
+                                    messageCounts: "\(messages.count) messages · \(sent) sent · \(messages.count - sent) received",
+                                    expansion: $expanded)
+                if expanded && !modelInstalled && visibleIndices.contains(where: { messages[$0].awaitsReaderRecap }) {
                     modelSetupHint
                 }
             }
+            if expanded { messageRows }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .onKeyPress(.upArrow) { expanded ? step(-1) : .ignored }
+        .onKeyPress(.downArrow) { expanded ? step(1) : .ignored }
+    }
+
+    @ViewBuilder private var messageRows: some View {
+        VStack(spacing: 0) {
             ForEach(visibleIndices, id: \.self) { index in
+                if index != visibleIndices.lowerBound {
+                    Divider().padding(.leading, 38)
+                }
                 row(at: index)
             }
-            if preview.limit < messages.count {
-                Button("Expand to see more") { preview.expand() }
-                    .buttonStyle(.link)
-                    .accessibilityHint("Show more messages from this conversation")
-                    .accessibilityIdentifier("conversation.expandMap")
-            }
-            if preview.isExpanded {
-                Button("Show less") {
-                    preview.collapse()
-                    keyboardPageID = nil
-                }
-                    .buttonStyle(.link)
-                    .accessibilityIdentifier("conversation.collapseMap")
-            }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .onKeyPress(.upArrow) { step(-1) }
-        .onKeyPress(.downArrow) { step(1) }
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        if preview.limit < messages.count {
+            Button("Expand to see more") { preview.expand() }
+                .buttonStyle(.link)
+                .accessibilityHint("Show more messages from this conversation")
+                .accessibilityIdentifier("conversation.expandMap")
+        }
+        if preview.isExpanded {
+            Button("Show less") {
+                preview.collapse()
+                keyboardPageID = nil
+            }
+                .buttonStyle(.link)
+                .accessibilityIdentifier("conversation.collapseMap")
+        }
     }
 
     private func row(at index: Int) -> some View {
@@ -400,23 +435,27 @@ private struct ConversationMap: View {
         return Button {
             jump(item.id)
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text("\(index + 1)").font(.caption.monospacedDigit().weight(.semibold))
-                    .frame(minWidth: 18)
+            HStack(alignment: .top, spacing: 8) {
+                Text("\(index + 1)")
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .padding(.horizontal, 4).frame(minWidth: 22, minHeight: 22)
+                    .foregroundStyle(current ? Color.accentColor : .secondary)
+                    .background(current ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.10), in: Capsule())
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Label(item.directionTitle, systemImage: item.directionSymbol)
-                            .font(.caption.weight(.semibold)).foregroundStyle(item.directionTint)
-                        Spacer(minLength: 4)
-                        Text(item.date.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }.lineLimit(1)
-                    SidebarMessageRecap(sender: item.readerSender, text: recap)
+                    Text(verbatim: item.readerSender).font(.body.weight(.semibold))
+                        .lineLimit(2)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 5) { metadata(for: item) }.fixedSize()
+                        VStack(alignment: .leading, spacing: 2) { metadata(for: item) }
+                    }
+                    Text(verbatim: recap)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 6).padding(.vertical, 4)
-            .background(current ? Color.primary.opacity(0.10) : .clear,
-                        in: RoundedRectangle(cornerRadius: 6))
+            .padding(.horizontal, 8).padding(.vertical, 9)
+            .background(current ? Color.accentColor.opacity(0.10) : .clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -425,6 +464,16 @@ private struct ConversationMap: View {
         .accessibilityValue(Text(verbatim: recap))
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityIdentifier("conversation.jump." + item.id)
+    }
+
+    @ViewBuilder private func metadata(for item: MessageItem) -> some View {
+        Label {
+            Text(item.directionTitle)
+        } icon: {
+            Image(systemName: item.directionSymbol).foregroundStyle(item.directionTint)
+        }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+        Text(item.date.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+            .font(.caption).foregroundStyle(.secondary)
     }
 
     private func step(_ delta: Int) -> KeyPress.Result {
@@ -665,13 +714,13 @@ private struct MessagePresentation: View {
                     }.textSelection(.enabled)
                 }
                 if !message.senderAddress.isEmpty && message.senderAddress != message.readerSender {
-                    Text("From  " + message.senderAddress).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text("From  " + message.senderAddress).font(.body).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 if !message.replyTo.isEmpty && message.replyTo.caseInsensitiveCompare(message.senderAddress) != .orderedSame {
-                    Text("Reply to  " + message.replyTo).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text("Reply to  " + message.replyTo).font(.body).foregroundStyle(.secondary).textSelection(.enabled)
                 }
-                if !message.recipients.isEmpty { Text("To  " + message.recipients).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
-                if !message.cc.isEmpty { Text("Cc  " + message.cc).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                if !message.recipients.isEmpty { Text("To  " + message.recipients).font(.body).foregroundStyle(.secondary).textSelection(.enabled) }
+                if !message.cc.isEmpty { Text("Cc  " + message.cc).font(.body).foregroundStyle(.secondary).textSelection(.enabled) }
             }
             MessageAssessment(message: message, expanded: $showingExplanation, createRule: createRule)
             if let job = client.state.unsubscribeJobs.first(where: { $0.matches(message) }) {
@@ -795,6 +844,16 @@ struct MessageAssessment: View {
             if !message.smartTagSummary.isEmpty {
                 LabeledContent("Smart Tags", value: message.smartTagSummary)
             }
+            if !message.proposedFolder.isEmpty {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Suggested folder").foregroundStyle(.secondary)
+                        Label(message.proposedFolder, systemImage: "folder")
+                    }
+                    Spacer()
+                    Button("Filing Rules…") { desk.showFilingSuggestions(account: message.accountID) }.buttonStyle(.link)
+                }
+            }
             if expanded {
                 LabeledContent("Importance", value: message.importance.isEmpty ? "Unassessed" : message.importance)
                 if !message.analysisSource.isEmpty {
@@ -803,7 +862,6 @@ struct MessageAssessment: View {
                 LabeledContent("Analysis prompt", value: message.analysisVersionLabel(in: client.state))
                     .help(message.analysisRevision ?? "This assessment has no recorded prompt version.")
                 if !message.category.isEmpty { LabeledContent("Category", value: message.category) }
-                if !message.proposedFolder.isEmpty { LabeledContent("Suggested folder", value: message.proposedFolder) }
                 HStack {
                     Button("Create rule…", action: createRule)
                     Menu("Rate assessment") {
@@ -817,7 +875,7 @@ struct MessageAssessment: View {
                 Button("Correct triage…") { desk.sheet = .correct(message) }
             }
         }
-        .font(.caption).controlSize(.small)
+        .font(.callout)
         .padding(12)
         .overlay {
             RoundedRectangle(cornerRadius: 8)

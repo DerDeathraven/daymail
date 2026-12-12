@@ -4,7 +4,12 @@ import DaymailBridge
 
 @MainActor
 final class Desk: ObservableObject {
-    @Published var location: Destination = .mail(.attention)
+    @Published var location: Destination = .mail(.inbox) {
+        didSet { if location != oldValue { unreadToday = false } }
+    }
+    @Published var unreadToday = false
+    @Published var ruleAccount: String?
+    @Published var rulesTab = RulesTab.suggestions
     @Published var search = ""
     @Published var riskFilter: TriageBand?
     @Published var sortOrder: MailListSort = .newest
@@ -23,6 +28,19 @@ final class Desk: ObservableObject {
     private(set) var notificationReturnLocation: Destination = .mail(.inbox)
 
     init(client: MailClient) { self.client = client }
+
+    func openInbox(_ scope: MailScope, unreadOnly: Bool = false) {
+        location = .mail(scope)
+        search = ""
+        riskFilter = nil
+        unreadToday = unreadOnly
+    }
+
+    func showFilingSuggestions(account: String?) {
+        ruleAccount = account
+        rulesTab = .suggestions
+        location = .rules
+    }
 
     func showNotificationMessage(_ id: String) {
         // A restored workspace can finish onboarding checks before the preview hands off.
@@ -78,7 +96,7 @@ final class Desk: ObservableObject {
     func refreshList(more: Bool = false) async {
         if case let .mail(scope) = location {
             let mailbox: MailScope = location.isGlobalMailView ? .all : scope
-            await run(.list(mailbox, query: search, more: more, risk: activeRisk, sort: sortOrder))
+            await run(.list(mailbox, query: search, more: more, risk: activeRisk, sort: sortOrder, unreadToday: unreadToday))
         }
     }
 
@@ -165,7 +183,7 @@ enum ReplyMode {
 
 enum DeskSheet: Identifiable {
     case welcome
-    case compose(ComposeDraft), account(AccountSettings), rule(FilingRule), folder(String), correct(MessageItem)
+    case compose(ComposeDraft), account(AccountSettings), rule(FilingRule, reviewingSuggestion: Bool = false), folder(String), correct(MessageItem)
     case appleMailAccounts
     case annoyanceList(sender: String?)
     var id: String {
@@ -175,15 +193,24 @@ enum DeskSheet: Identifiable {
         case .account(let account): "account-" + account.id
         case .appleMailAccounts: "apple-mail-accounts"
         case .annoyanceList(let sender): "annoyance-" + (sender ?? "manage")
-        case .rule(let rule): "rule-" + rule.id
+        case .rule(let rule, _): "rule-" + rule.id
         case .folder(let id): "folder-" + id
         case .correct(let message): "correct-" + message.id
         }
     }
 }
 
+enum RulesTab { case suggestions, saved }
+
 enum Destination: Hashable {
-    case mail(MailScope), chat, rules, activity, citedMessage(String), notificationMessage(String)
+    case mail(MailScope), chat, rules, activity, citedMessage(String), ruleExample(String), notificationMessage(String)
+
+    var isInbox: Bool {
+        switch self {
+        case .mail(.inbox), .mail(.accountInbox): true
+        default: false
+        }
+    }
 
     static let riskFilters: [Destination] = [.mail(.all), .mail(.safeMail), .mail(.suspiciousMail), .mail(.scamMail)]
     var isGlobalMailView: Bool { Self.riskFilters.contains(self) }
@@ -219,6 +246,7 @@ enum Destination: Hashable {
         case .mail(.outbox): "Outbox"
         case let .mail(.folder(_, path)): path
         case .citedMessage: "Source Message"
+        case .ruleExample: "Filing Example"
         case .notificationMessage: "Message"
         case .chat: "Ask Mail"
         case .rules: "Filing Rules"
@@ -242,7 +270,7 @@ enum Destination: Hashable {
         case .mail(.drafts): "doc"
         case .mail(.outbox): "paperplane"
         case .mail(.folder): "folder"
-        case .citedMessage, .notificationMessage: "envelope.open"
+        case .citedMessage, .ruleExample, .notificationMessage: "envelope.open"
         case .chat: "bubble.left.and.text.bubble.right"
         case .rules: "arrow.triangle.branch"
         case .activity: "clock.arrow.circlepath"

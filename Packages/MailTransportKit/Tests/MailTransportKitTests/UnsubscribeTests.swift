@@ -59,6 +59,7 @@ import Testing
         """
         #expect(mail(html: html).unsubscribeOptions.webURL?.absoluteString == "https://lists.example/x?a=Beta&b=2")
         #expect(mail(text: "Read more <https://news.example/read>\n\nUnsubscribe:\nhttps://lists.example/token").unsubscribeOptions.webURL?.path == "/token")
+        #expect(mail(text: "Unsubscribe\nhttps://lists.example/token").unsubscribeOptions.webURL?.path == "/token")
         #expect(mail(text: "Fine\n> Unsubscribe: https://lists.example/x").unsubscribeOptions.webURL == nil)
         #expect(mail(html: "<a href='mailto:leave@lists.example'>Unsubscribe</a>").unsubscribeOptions.mail?.address == "leave@lists.example")
     }

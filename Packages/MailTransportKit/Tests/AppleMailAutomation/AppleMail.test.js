@@ -22,8 +22,18 @@ function collection(source, add) {
         whose: filter => collection(() => source().filter(item => matches(item, filter))),
         push: add
     };
-    return new Proxy(() => source(), {get: (_, key) => properties[key] ||
-        (() => source().map(item => item[key]()))});
+    return new Proxy(() => source(), {get: (_, key) => {
+        if (key === 'length') return source().length;
+        if (/^\d+$/.test(String(key))) return source()[key];
+        return properties[key] || (() => source().map(item => item[key]()));
+    }});
+}
+
+function attachmentCollection(source, add) {
+    return new Proxy(collection(source, add), {apply() {
+        if (!source().length) return null;
+        throw Error('Mail cannot materialize the inline attachment list');
+    }});
 }
 
 function fixture() {
@@ -67,7 +77,7 @@ function fixture() {
         OutgoingMessage: data => {
             const item = {sender: () => data.sender, close() {this.closed = true;}};
             const files = [];
-            item.attachments = collection(() => files, file => files.push(file));
+            item.attachments = attachmentCollection(() => files, file => files.push(file));
             for (const kind of ['toRecipients', 'ccRecipients', 'bccRecipients']) {
                 const recipients = [];
                 item[kind] = collection(() => recipients, obj => recipients.push(obj));
@@ -225,7 +235,7 @@ test('send uses the selected account and distinguishes lost replies from definit
 
 test('native reply verifies its original and sends only the edited draft', () => {
     const {mail, req, expected, aMsg, sent} = fixture();
-    let response, source;
+    let response, source, bodySuffix = ' \r\n\r\n';
     mail.delete = item => item.remove();
     mail.reply = (original, options) => {
         source = original;
@@ -233,7 +243,8 @@ test('native reply verifies its original and sends only the edited draft', () =>
         response = {};
         for (const [key, initial] of Object.entries({sender: '', subject: '', content: 'old quotation'})) {
             let value = initial;
-            Object.defineProperty(response, key, {get: () => () => value, set: v => {value = v;}});
+            Object.defineProperty(response, key, {get: () => () => key === 'content' ? value + bodySuffix : value,
+                set: v => {value = v;}});
         }
         for (const kind of ['toRecipients', 'ccRecipients', 'bccRecipients', 'attachments']) {
             const items = [];
@@ -242,7 +253,7 @@ test('native reply verifies its original and sends only the edited draft', () =>
                 items.push(item);
             };
             add({address: () => 'inherited@example.org'});
-            response[kind] = collection(() => items, add);
+            response[kind] = kind === 'attachments' ? attachmentCollection(() => items, add) : collection(() => items, add);
         }
         return response;
     };
@@ -253,12 +264,15 @@ test('native reply verifies its original and sends only the edited draft', () =>
     assert.equal(sent(), 0);
     assert.equal(req('send', {uid:42, expected, draft}), true);
     assert.equal(source, aMsg);
-    assert.equal(response.content(), draft.text);
+    assert.equal(response.content(), draft.text + bodySuffix);
     assert.equal(response.subject(), draft.subject);
     assert.deepEqual(response.toRecipients.address(), draft.to);
     assert.deepEqual(response.ccRecipients.address(), draft.cc);
     assert.deepEqual(response.bccRecipients.address(), draft.bcc);
-    assert.deepEqual(response.attachments(), []);
+    assert.equal(response.attachments.length, 0);
+    assert.equal(sent(), 1);
+    bodySuffix = '\nUnrequested signature';
+    throwsCode(() => req('send', {uid:42, expected, draft}), 'rejected');
     assert.equal(sent(), 1);
 });
 
@@ -270,7 +284,7 @@ test('literal filenames and subject text are passed through as data for a synthe
         const draft = {from: 'a@example.org', to: ['b@example.org'],
             cc: [], bcc: [], subject: "This is 'literal' text", text: '', attachmentPaths: [path]};
         assert.equal(req('send', {draft}), true);
-        assert.equal(created().attachments()[0].fileName.path, path);
+        assert.equal(created().attachments[0].fileName.path, path);
         const original = mail.OutgoingMessage;
         mail.OutgoingMessage = (data) => {
             const item = original(data);
@@ -279,7 +293,7 @@ test('literal filenames and subject text are passed through as data for a synthe
             return item;
         };
         assert.equal(req('send', {draft}), true);
-        assert.equal(created().content.attachments()[0].fileName.path, path);
+        assert.equal(created().content.attachments[0].fileName.path, path);
     } finally { delete global.Path; }
     mail.accounts = () => { const error = Error('Sensitive server detail'); error.errorNumber = -1743; throw error; };
     throwsCode(() => req('accounts'), 'denied');

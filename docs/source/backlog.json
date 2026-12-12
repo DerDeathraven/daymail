@@ -55,7 +55,9 @@
         "Carry the selected message into a newest-first conversation view. Offer a numbered picker on small screens with the newest email at position 1 and an accessible direction, sender, timestamp and position for each turn. Apply mailbox filters before grouping, preserve unread flags and count distinct messages within each account and held-mail partition.",
         "Test quote folding on a phone with an email containing a nested reply and one with inline answers. Scroll between cards, reveal the quoted history on one reply, and verify that the other cards keep their own state. The oldest message should be readable in full.",
         "For mobile sync, check that automatic imports and brief manual refreshes leave the footer still. Give a longer manual refresh visible feedback, keep errors accessible with one tap and retain any pages of messages the user already loaded.",
-        "Exercise scrolling and message selection while a large inbox imports. Verify stable pages across tied timestamps and multiple physical copies, and switch between long replies while quoted text is being prepared. Preserve account, safety and sender-hold boundaries at every page size."
+        "Exercise scrolling and message selection while a large inbox imports. Verify stable pages across tied timestamps and multiple physical copies, and switch between long replies while quoted text is being prepared. Preserve account, safety and sender-hold boundaries at every page size.",
+        "Give each account a full inbox and an unread-today action. Match local day boundaries, held-mail visibility and pre-grouping filters. Group folder suggestions within an account, keep the example message identifiable and require a reviewed destination and approval before automatic filing.",
+        "Keep the sender’s latest exchange, numbered message navigation and summary queue accessible in compact conversation details. Let readers reveal older exchanges and the local contact card independently."
       ],
       "files": [
         "docs/contracts/triage-v1.json",
@@ -85,7 +87,8 @@
       "body": [
         "After the owner grants Automation access, link a Mail-enabled account. Compare the inbox, nested folders, locally available attachments, read flags, an explicitly chosen move and undo in both apps. Validate a send to an owned address, the selected From address, and one Sent copy. Check recovery after Mail is offline or authorization is revoked. Record provider quirks without logging private mail.",
         "Version 0.4.1 adds per-account inbox timestamps and import counts for checking a running installation. For provider delivery latency, use a known incoming message and compare its appearance in Apple Mail and Daymail during a large archive import.",
-        "With an owned test mailbox, send a native Apple Mail reply using an alias and edited recipients, then confirm that the synchronized Sent copy carries the expected reply headers and appears once in the numbered conversation."
+        "With an owned test mailbox, send a native Apple Mail reply using an alias and edited recipients, then confirm that the synchronized Sent copy carries the expected reply headers and appears once in the numbered conversation.",
+        "Include replies with zero attachments, an edited attachment list and a multiline quotation. Check that internal text edits are detected and that Mail’s trailing spaces or line breaks allow the prepared reply to proceed."
       ],
       "files": [
         "Packages/MailTransportKit/Sources/MailTransportKit/AppleMailTransport.swift",
@@ -153,7 +156,8 @@
       "status": "Implemented",
       "title": "Read sent and received replies together",
       "body": [
-        "Group linked mail across folders, open at the newest matching message and navigate older and newer turns from a numbered map. Verify that message 1 is the latest and that expanding the map, jumping by number and opening a cited message preserve the order. Exercise a four-message exchange, duplicate copies, missing links, mailbox filters, a long history and an existing archive. Each reply and attachment must belong to the selected turn."
+        "Group linked mail across folders, open at the newest matching message and navigate older and newer turns from a numbered map. Verify that message 1 is the latest and that expanding the map, jumping by number and opening a cited message preserve the order. Exercise a four-message exchange, duplicate copies, missing links, mailbox filters, a long history and an existing archive. Each reply and attachment must belong to the selected turn.",
+        "Verified a delayed body download followed by a switch to cached mail, the first visible body with its checked sender warning, attachments and embedded images, and the handoff from a text excerpt to formatted mail. Mobile clients should acknowledge selection immediately and discard late results from an earlier selection."
       ],
       "files": [
         "Packages/MailStore/Sources/MailStore/Conversations.swift",
@@ -169,7 +173,8 @@
       "body": [
         "Accept separate per-account consent for Codex and API-key inference. Exercise anonymized replies and revisions, uncertain-case escalation, mixed-account questions, failure recovery and preservation of API spending. The live smoke test uses synthetic mail and an explicit opt-in.",
         "For mobile acceptance, reject a synthetic multi-source redaction and verify that the recovered preview discloses the omitted sources and cites only the selected email. Check that the retry preserves and validates the owner’s writing inputs. If that check also rejects the request, verify that nothing reaches the provider.",
-        "Exercise anonymized English and German hiring excerpts on mobile. Check that generic terms about an application, position or cost survive, while identifying values remain private. Apply the extra vocabulary only to Codex reply evidence."
+        "Exercise anonymized English and German hiring excerpts on mobile. Check that generic terms about an application, position or cost survive, while identifying values remain private. Apply the extra vocabulary only to Codex reply evidence.",
+        "Measure a first reply and a revision using long account guidance and a mock provider. Check that an omitted optional source can recover in one model pass and that missing required writing inputs block dispatch. Verify that changing the source ID, body or guidance triggers fresh local inference and that the next revision cannot reuse text from a discarded draft."
       ],
       "files": [
         "Packages/MailIntelligence/Sources/MailIntelligence/CodexCLI.swift",
@@ -236,6 +241,33 @@
       "files": [
         "scripts/package-dmg.sh",
         "Tests/DaymailUITests/DaymailUITests.swift"
+      ]
+    },
+    {
+      "id": "REL-015",
+      "status": "Implemented",
+      "title": "Make account inboxes and filing rules easy to reach",
+      "body": [
+        "Show per-account unread-today counts above a compact set of mailbox groups. Review recurring folder suggestions by account and inspect saved rule eligibility. Verify the store, mail bridge and minimum-size Mac workspace using fictional messages."
+      ],
+      "files": [
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
+        "Tests/DaymailBridgeTests/InboxListTests.swift",
+        "Packages/MailStore/Tests/MailStoreTests/ConversationTests.swift"
+      ]
+    },
+    {
+      "id": "REL-016",
+      "status": "Implemented",
+      "title": "Organize the right-hand reader inspector",
+      "body": [
+        "Group message summaries, identify the selected message, and reveal older contact information on demand. Check both appearances and exercise the wide inspector and compact Details popover using fictional correspondence."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/SenderProfile.swift",
+        "Sources/Daymail/PhonebookContextView.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
       ]
     }
   ]

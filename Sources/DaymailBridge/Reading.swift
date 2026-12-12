@@ -45,21 +45,31 @@ extension MailClient {
     listGeneration += 1
   }
 
-  func list() async throws {
+  public func refreshMailboxDay() async throws {
+    guard started, Calendar.autoupdatingCurrent.dateInterval(of: .day, for: .now) != lastListedDay else { return }
+    try await list()
+  }
+
+  func list(now: Date = .now) async throws {
     listGeneration += 1
     let generation = listGeneration
+    guard let day = Calendar.autoupdatingCurrent.dateInterval(of: .day, for: now) else { return }
+    let counts = try await repository.unreadInboxCounts(on: day)
+    guard generation == listGeneration else { return }
+    lastListedDay = day
+    if state.unreadTodayByAccount != counts { state.unreadTodayByAccount = counts }
     let filter: MailFilter
     switch scope {
     case .attention: filter = .attention
     case .annoyance: filter = .annoyance
     case .review: filter = .review
-    case .inbox: filter = .inbox
+    case .inbox: filter = listUnreadToday ? .unreadInbox(account: nil, day: day) : .inbox
     case .accountInbox(let account):
       guard let uuid = UUID(uuidString: account) else {
         publishPage([], hasMore: false)
         return
       }
-      filter = .accountInbox(uuid)
+      filter = listUnreadToday ? .unreadInbox(account: uuid, day: day) : .accountInbox(uuid)
     case .all: filter = .all
     case .safeMail: filter = .risk(.safe)
     case .suspiciousMail: filter = .risk(.suspicious)
@@ -235,15 +245,13 @@ extension MailClient {
   }
 
   private func applyingFilingRules(to header: MessageItem, record: IndexedMessage) -> MessageItem {
-    guard !header.analysisSource.isEmpty else { return header }
+    guard !header.analysisSource.isEmpty, header.analysisSource != AnalysisSource.review.rawValue,
+          !header.category.isEmpty, header.category != "Review" else { return header }
     var item = header
     let destinations = Set(state.rules.filter {
       $0.matches(record, senderAddress: header.senderAddress, category: header.category)
     }.map(\.destination))
-    let existing = accounts[header.accountID]?.folders.first {
-      $0.caseInsensitiveCompare(header.category) == .orderedSame
-    }
-    item.proposedFolder = destinations.count == 1 ? destinations.first! : (existing ?? header.category)
+    item.proposedFolder = destinations.count == 1 ? destinations.first! : folderForCategory(header.category, account: header.accountID)
     return item
   }
 
@@ -298,6 +306,7 @@ extension MailClient {
     return raw.trimmingCharacters(in: .whitespacesAndNewlines)
   }
   func openMessage(_ id: String) async throws {
+    try Task.checkCancellation()
     selectionGeneration += 1
     let generation = selectionGeneration
     if selectionRequest != id {
@@ -310,7 +319,12 @@ extension MailClient {
     guard generation == selectionGeneration, canDisplaySelection(row) else { return }
     var detail: MessageItem
     do {
-      detail = try await messageDetail(row)
+      detail = try await messageDetail(row) { body in
+        guard generation == selectionGeneration,
+              canDisplaySelection(id: id, held: body.isAnnoyanceHeld) else { throw CancellationError() }
+        // Keep the existing timeline in place when an action refreshes an already open message.
+        if state.selected == nil { state.selected = body }
+      }
     } catch {
       try Task.checkCancellation()
       guard generation == selectionGeneration, selectionRequest == id else { return }
@@ -320,11 +334,23 @@ extension MailClient {
       detail.bodyLoadError = error.localizedDescription
     }
     // Hydration can supply the first verified parent and merge two conversations.
-    let latest = try await required(id)
+    try Task.checkCancellation()
+    guard generation == selectionGeneration, selectionRequest == id else { return }
+    let updated = try await repository.message(id)
+    guard generation == selectionGeneration, selectionRequest == id else { return }
+    guard let latest = updated else {
+      clearReaderSelection()
+      throw StoreError("This message has moved or is no longer cached.")
+    }
+    guard canDisplaySelection(latest) else { return }
     let members = try await readerHeaders(for: latest)
-    guard let anchor = members.first(where: { $0.id == id }) else { return }
-    guard generation == selectionGeneration,
-          canDisplaySelection(id: id, held: anchor.isAnnoyanceHeld) else { return }
+    try Task.checkCancellation()
+    guard generation == selectionGeneration, selectionRequest == id else { return }
+    guard let anchor = members.first(where: { $0.id == id }) else {
+      clearReaderSelection()
+      return
+    }
+    guard canDisplaySelection(id: id, held: anchor.isAnnoyanceHeld) else { return }
     state.conversation = members
     state.selected = applyingConversation(anchor, to: detail)
     await refreshThreadSummaryProgress()
@@ -363,10 +389,7 @@ extension MailClient {
     let row = try await repository.message(anchorID)
     guard listRequest == listGeneration, generation == selectionGeneration, selectionRequest == anchorID else { return }
     guard let row else {
-      selectionRequest = nil
-      state.selected = nil
-      state.conversation = []
-      state.summary = ""
+      clearReaderSelection()
       return
     }
     guard canDisplaySelection(row) else { return }
@@ -468,31 +491,21 @@ extension MailClient {
     return accounts[message.accountID] != nil ? saved : nil
   }
 
-  private func messageDetail(_ r: IndexedMessage) async throws -> MessageItem {
+  private func messageDetail(_ r: IndexedMessage, bodyReady: (MessageItem) throws -> Void = { _ in }) async throws -> MessageItem {
     let remote = try await hydrate(r)
-    if r.needsRiskBackfill { try await updateCachedRisk(r, message: remote) }
+    try Task.checkCancellation()
+    if r.needsRiskBackfill {
+      // Fetching a missing body also checks its sender and can change the stored assessment.
+      let current = try await required(r.id)
+      guard current.location == r.location else { throw StoreError("This message moved while it was loading.") }
+      if current.needsRiskBackfill { try await updateCachedRisk(current, message: remote) }
+    }
     let dir = directory.appending(path: "Attachments").appending(
       path: r.location.account.uuidString
     ).appending(path: r.id)
-    let attachments = try await Task.detached {
-      try remote.attachments.enumerated().map { index, file in
-        let base = dir.appending(path: String(index))
-        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        let name = String(
-          file.name.split(whereSeparator: { "/\\:".contains($0) }).last ?? "Attachment")
-        let fileURL = base.appending(
-          path: name.isEmpty || name == "." || name == ".."
-            ? "Attachment" : String(name.prefix(160)))
-        try file.data.write(to: fileURL, options: .atomic)
-        var a = AttachmentItem()
-        a.name = file.name
-        a.mimeType = file.mimeType
-        a.byteCount = file.data.count
-        a.localURL = fileURL
-        return a
-      }
-    }.value
+    let resources = try await readerResources(remote, directory: dir)
     let latest = try await required(r.id)
+    try Task.checkCancellation()
     guard latest.location == r.location else { throw StoreError("This message moved while it was loading.") }
     var m = item(latest)
     m.isServerDraft =
@@ -501,27 +514,54 @@ extension MailClient {
     m.body = remote.text
     m.htmlBody = remote.htmlBody
     if m.isConversationSent, let bcc = remote.bcc { m.bccRecipients = bcc.joined(separator: ", ") }
-    let (unsubscribe, images) = await Task.detached(priority: .userInitiated) {
-      (remote.unsubscribeOptions, MessageCodec.inlineImages(in: remote))
-    }.value
-    m.inlineImages = images
+    m.inlineImages = resources.images
+    m.attachments = resources.attachments
+    m.bodyIssue = remote.bodyIssue
+    if let issue = remote.bodyIssue {
+      m.explanation = [m.explanation, issue].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    try bodyReady(m)
+    let unsubscribe = await Task.detached(priority: .userInitiated) { remote.unsubscribeOptions }.value
+    try Task.checkCancellation()
     m.unsubscribeListID = unsubscribe.listID
     m.unsubscribeRouteKey = unsubscribe.routeKey
     m.unsubscribeAvailable = canUnsubscribe(latest, remote: remote, options: unsubscribe)
-    m.attachments = attachments
-    m.bodyIssue = remote.bodyIssue
     return m
+  }
+
+  @concurrent private func readerResources(_ message: RemoteMessage, directory: URL) async throws
+    -> (attachments: [AttachmentItem], images: [String: Data]) {
+    let attachments = try message.attachments.enumerated().map { index, file in
+      try Task.checkCancellation()
+      let base = directory.appending(path: String(index))
+      try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+      let name = String(file.name.split(whereSeparator: { "/\\:".contains($0) }).last ?? "Attachment")
+      let fileURL = base.appending(
+        path: name.isEmpty || name == "." || name == ".." ? "Attachment" : String(name.prefix(160)))
+      try file.data.write(to: fileURL, options: .atomic)
+      var attachment = AttachmentItem()
+      attachment.name = file.name
+      attachment.mimeType = file.mimeType
+      attachment.byteCount = file.data.count
+      attachment.localURL = fileURL
+      return attachment
+    }
+    try Task.checkCancellation()
+    return (attachments, MessageCodec.inlineImages(in: message))
   }
   private func canDisplaySelection(_ row: IndexedMessage) -> Bool {
     canDisplaySelection(id: row.id, held: row.isAnnoyanceHeld)
   }
+  private func clearReaderSelection() {
+    selectionRequest = nil
+    state.selected = nil
+    state.conversation = []
+    state.summary = ""
+  }
   private func canDisplaySelection(id: String, held: Bool) -> Bool {
     guard selectionRequest == id else { return false }
     guard held == (scope == .annoyance) else {
-      selectionRequest = nil
-      state.selected = nil
-      state.conversation = []
-      state.summary = ""
+      clearReaderSelection()
       return false
     }
     return true

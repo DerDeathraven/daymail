@@ -32,7 +32,7 @@
       "body": [
         "Context helps detect impersonation, so public sender and link domains may accompany redacted text. A fail-closed sanitizer, structured adapter, budget reservation and exact local receipts make that choice inspectable. Local-only accounts override hybrid settings for mixed-account retrieval.",
         "A reply suggestion needs the meaning of the correspondence and the owner's instructions. Omit identifying sender and link domains from Codex reply requests. Verify every contributing account permits the same external provider immediately before dispatch. Store what Daymail handed the provider and distinguish API spending from Codex subscription usage.",
-        "Older mail and saved notes can help a reply, but a malformed excerpt for one source can prevent drafting. Try the full set first. When local validation rejects it, allow one local attempt with the selected email and the same owner inputs. Require validation and consent before dispatch. A preview based on the selected email must disclose the omission and cite only the evidence Codex received.",
+        "For Codex replies, assign local field names to the selected email, older sources and each writing input. Ask the local model for a short phrase per field. Daymail reconstructs turn order, roles and citations and applies the privacy filter. A valid selected email and owner inputs can survive an omitted or unusable history field in the same pass. If needed, allow one further local attempt with the target and all writing inputs. Disclose reduced evidence and restrict citations to that target. Mobile clients must enforce the same checks before provider dispatch. Keep the latest independently verified source phrases in memory, bound to the exact source IDs, evidence and guidance. Exclude results generated alongside editable draft text from reuse because the model could have mixed that text into an excerpt.",
         "Removing ordinary hiring terms can leave Codex with too little context to answer a question about an application. Permit a fixed English and German vocabulary in locally anonymized evidence for Codex replies. Scope this vocabulary to evidence so an owner’s instructions and other AI tasks keep their own filtering rules."
       ],
       "files": [
@@ -97,7 +97,8 @@
       "title": "Use Mail’s automation interface for existing Internet Accounts",
       "body": [
         "The owner wanted to reuse current sign-ins without entering provider credentials again. Daymail uses Apple Mail as the authenticated mail client for selected accounts. A bundled, fixed automation script receives structured input. Account discovery reads identifiers, names and aliases after an explicit request. Mail for another account is outside the chosen mailbox’s operations.",
-        "Mail exposes local record numbers and assigns its own outgoing internet message IDs. Daymail verifies envelopes before mutations, keeps editable drafts locally, and leaves uncertain submissions for review. Apple handles provider authentication and Sent filing. The direct IMAP/SMTP adapter continues to support independent connections on macOS and defines the protocol reference for future ports."
+        "Mail exposes local record numbers and assigns its own outgoing internet message IDs. Daymail verifies envelopes before mutations, keeps editable drafts locally, and leaves uncertain submissions for review. Apple handles provider authentication and Sent filing. The direct IMAP/SMTP adapter continues to support independent connections on macOS and defines the protocol reference for future ports.",
+        "Read the count of inline attachments and use indexed references to remove inherited attachments. Asking Mail for the whole collection can return null or an Apple event error. Allow trailing spaces or line breaks added by Mail during body verification. Mobile adapters must verify the edited text, recipients and attachment selection before handing off a reply."
       ],
       "files": [
         "Packages/MailTransportKit/Sources/MailTransportKit/AppleMailTransport.swift",
@@ -341,7 +342,8 @@
         "Show the latest exchange first so readers can scroll down for earlier context. Use the same newest-first order for cards, numbered entries and keyboard shortcuts. Resolve jumps by message ID. Summaries and suggested replies receive the thread in chronological order.",
         "Fold recognizable reply quotations when an older message has its own card. Keeping this choice in the reader lets people recover the full body on that card and keeps the original available for search, summaries and replies. Preserve ordinary quotations and ambiguous content. Apply the same rules in both formatted styles and plain text.",
         "Mobile clients should use the same membership, display order, account boundaries and per-message read and safety rules. A compact, accessible list of numbered messages can replace the desktop rail.",
-        "Read each mailbox page from one database snapshot. Newest First can stop after identifying enough distinct conversations. Compute priority across matching members and counts across visible copies, including those outside the current folder. Oldest First and Important First still rank the full set of matches. Prepare headers and quoted replies off the UI thread and discard results superseded by a new request."
+        "Read each mailbox page from one database snapshot. Newest First can stop after identifying enough distinct conversations. Compute priority across matching members and counts across visible copies, including those outside the current folder. Oldest First and Important First still rank the full set of matches. Prepare headers and quoted replies off the UI thread and discard results superseded by a new request.",
+        "Publish the selected body after its local sender check and attachment preparation. Building the rest of the conversation and finding unsubscribe routes can take longer. Cancel a superseded selection and check its identity and held status at publication. Keep the existing timeline visible when refreshing the same message."
       ],
       "files": [
         "Packages/MailStore/Sources/MailStore/Conversations.swift",
@@ -456,6 +458,35 @@
         "Sources/DaymailBridge/MailAlerts.swift",
         "Sources/DaymailAlertSupport/MailAlertService.swift",
         "Sources/Daymail/NotificationPreview.swift"
+      ]
+    },
+    {
+      "id": "ADR-031",
+      "status": "Accepted",
+      "title": "Give accounts direct access to today’s unread mail and review filing suggestions together",
+      "body": [
+        "All Inboxes opens first because the owner checks individual accounts daily. Keep each account’s folders behind its disclosure control and remember which secondary groups the owner expands.",
+        "Count visible unread inbox messages using local day boundaries. Apply the same predicate before grouping and paging so a newer read reply cannot hide a matching email. Reading preserves its flag.",
+        "Group existing folder suggestions by the fields of an exact filing rule. A review links to the originating email and the account’s saved rules. Only a saved, explicitly approved rule can qualify for automatic filing with the account enabled and the existing safeguards satisfied."
+      ],
+      "files": [
+        "Sources/Daymail/Workspace.swift",
+        "Sources/DaymailBridge/FilingPolicy.swift"
+      ]
+    },
+    {
+      "id": "ADR-032",
+      "status": "Accepted",
+      "title": "Keep conversation navigation and sender history in one reader inspector",
+      "body": [
+        "The open thread and its correspondent are useful together. Make the numbered list collapsible and keep the latest exchange visible by default. Give the local Contacts card and older history separate disclosures so the person reading can choose how much background to show.",
+        "Keep message numbers newest first. Show selection with both a number and a highlight, retain direction labels with their arrows, and keep the whole saved recap readable. A compact reader exposes the same inspector through Details.",
+        "A mobile port must preserve the mailbox selection, account-scoped source links, explicit Contacts permission and summary priority when changing how the inspector is presented."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/SenderProfile.swift",
+        "Sources/Daymail/PhonebookContextView.swift"
       ]
     }
   ]

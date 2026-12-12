@@ -7,6 +7,8 @@ public enum ArrivalAlertVerdict: Int, Sendable {
 /// Storage contract for the mail service. The adapter serializes metadata, content,
 /// full-text queries, triage state and the durable action journal.
 public protocol MailRepository: Actor {
+  func unreadInboxCounts(on day: DateInterval) throws -> [String: Int]
+  func filingCandidates(account: String?) throws -> [FilingCandidate]
   func promoteMailSummaries(for anchorID: String, held: Bool) throws -> Int
   func mailSummaryQueueProgress(for anchorID: String, held: Bool, now: Date, cachedOnly: Bool) throws -> MailSummaryQueueProgress?
   func nextPromotedMailSummary(now: Date, cachedOnly: Bool) throws -> MailSummaryWork?

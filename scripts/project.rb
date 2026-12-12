@@ -44,7 +44,7 @@ browser.shell_script = '"$SRCROOT/scripts/package-unsubscribe-browser.sh" "$TARG
 t.build_configurations.each do |c|
   c.build_settings.merge!({'INFOPLIST_FILE'=>'Daymail-Info.plist','GENERATE_INFOPLIST_FILE'=>'NO',
     'PRODUCT_BUNDLE_IDENTIFIER'=>'local.daymail.client','SWIFT_VERSION'=>'6.0','CODE_SIGN_IDENTITY'=>'-',
-    'MARKETING_VERSION'=>'0.8.0','CURRENT_PROJECT_VERSION'=>'14','ENABLE_HARDENED_RUNTIME'=>'YES',
+    'MARKETING_VERSION'=>'0.9.0','CURRENT_PROJECT_VERSION'=>'15','ENABLE_HARDENED_RUNTIME'=>'YES',
     'CODE_SIGN_ENTITLEMENTS'=>'Daymail.entitlements',
     'LD_RUNPATH_SEARCH_PATHS'=>'$(inherited) @executable_path/../Frameworks'})
   c.build_settings['CODE_SIGN_INJECT_BASE_ENTITLEMENTS'] = 'NO' if c.name == 'Release'

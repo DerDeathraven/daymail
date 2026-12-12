@@ -18,15 +18,18 @@ extension EnvironmentValues {
 
 struct PhonebookContextView: View {
     let address: String
+    var foldsCard = false
 
     var body: some View {
-        PhonebookLookupView(address: address).id(address)
+        PhonebookLookupView(address: address, foldsCard: foldsCard).id(address)
     }
 }
 
 private struct PhonebookLookupView: View {
     @Environment(\.phonebookLookup) private var lookup
     let address: String
+    let foldsCard: Bool
+    @State private var expanded = false
     @State private var result: PhonebookResult?
     @State private var revision = 0
     @State private var requesting = false
@@ -35,17 +38,22 @@ private struct PhonebookLookupView: View {
         VStack(alignment: .leading, spacing: 0) {
             switch result {
             case .match(let card):
-                VStack(alignment: .leading, spacing: 3) {
-                    Label("From Contacts", systemImage: "person.crop.rectangle")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if !card.name.isEmpty { Text(card.name).fontWeight(.medium) }
-                    if !card.jobTitle.isEmpty { Text(card.jobTitle) }
-                    if !card.organization.isEmpty && card.organization != card.name { Text(card.organization) }
-                    if card.name.isEmpty && card.organization.isEmpty && card.jobTitle.isEmpty { Text("Saved contact") }
+                if foldsCard {
+                    DisclosureGroup(isExpanded: $expanded) {
+                        fields(card).padding(.top, 6)
+                    } label: {
+                        Label("From Contacts", systemImage: "person.crop.rectangle")
+                            .font(.subheadline.weight(.semibold))
+                    }.accessibilityIdentifier("profile.phonebook")
+                } else {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label("From Contacts", systemImage: "person.crop.rectangle")
+                            .font(.caption).foregroundStyle(.secondary)
+                        fields(card)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("profile.phonebook")
                 }
-                .font(.callout).textSelection(.enabled)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("profile.phonebook")
             case .notRequested:
                 Button("Use Contacts") {
                     requesting = true
@@ -82,5 +90,14 @@ private struct PhonebookLookupView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if !requesting { revision += 1 }
         }
+    }
+
+    private func fields(_ card: PhonebookContact) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if !card.name.isEmpty { Text(card.name).fontWeight(.medium) }
+            if !card.jobTitle.isEmpty { Text(card.jobTitle) }
+            if !card.organization.isEmpty && card.organization != card.name { Text(card.organization) }
+            if card.name.isEmpty && card.organization.isEmpty && card.jobTitle.isEmpty { Text("Saved contact") }
+        }.font(.callout).textSelection(.enabled)
     }
 }

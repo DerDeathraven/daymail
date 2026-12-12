@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MailStore
 import Testing
@@ -158,9 +159,11 @@ func cachedInlineImagesFollowTheirMessageAcrossReaderAndProfile() async throws {
     // Both messages advertise the same Content-ID. The cache stores only the original MIME bytes.
     func store(_ uid: UInt32, references: [String]) async throws -> String {
         let body = """
-        From: sender@example.org
+        From: Hermes Paketversand <sender@example.org>
         Message-ID: <\(uid)@example.org>
         Subject: Notebook
+        List-ID: <notebook.example.org>
+        List-Unsubscribe: <mailto:leave@example.org>
         MIME-Version: 1.0
         Content-Type: multipart/related; boundary=resource
 
@@ -177,19 +180,93 @@ func cachedInlineImagesFollowTheirMessageAcrossReaderAndProfile() async throws {
         --resource--
         """
         var message = try MessageCodec.parse(Data(body.replacingOccurrences(of: "\n", with: "\r\n").utf8), uid: uid)
+        message.attachments = [MailFile(name: "turn.txt", mimeType: "text/plain", data: Data(message.text.utf8))]
         message.references = references
-        return try await client.cache(message, in: MailLocation(uuid, "INBOX", 1, uid), body: true, historical: true)
+        let id = try await client.cache(message, in: MailLocation(uuid, "INBOX", 1, uid), body: false, historical: true)
+        // Model a cached body whose local sender check is still pending when the reader opens.
+        let row = try await client.required(id)
+        return try await client.repository.upsert(row, body: PropertyListEncoder().encode(message), text: message.text)
     }
 
     let first = try await store(1, references: [])
     let second = try await store(2, references: ["<1@example.org>"])
+    try #require(try await client.required(second).needsRiskBackfill)
+    var firstBody: ClientState?
+    let observer = client.$state.sink { state in
+        if firstBody == nil, let selected = state.selected, selected.id == second, !selected.body.isEmpty {
+            firstBody = state
+        }
+    }
+    defer { observer.cancel() }
     try await client.perform(.open(second))
-    #expect(client.state.selected?.inlineImages == ["logo@example.org": Data([2])])
+    let initial = try #require(firstBody)
+    let message = try #require(initial.selected)
+    #expect(message.body.contains("Turn 2") && message.htmlBody?.contains("cid:logo@example.org") == true)
+    #expect(message.inlineImages == ["logo@example.org": Data([2])])
+    let file = try #require(message.attachments.first?.localURL)
+    #expect(try Data(contentsOf: file) == Data(message.body.utf8))
+    #expect(message.riskBand == .suspicious && message.requiresReview)
+    #expect(!message.unsubscribeAvailable && message.unsubscribeListID == nil)
+    #expect(!initial.conversation.contains { $0.id == first })
+    #expect(client.state.selected?.unsubscribeAvailable == true)
+    #expect(client.state.selected?.unsubscribeListID == "notebook.example.org")
+    #expect(Set(client.state.conversation.map(\.id)) == [first, second])
     let card = try await client.conversationMessage(first, anchorID: second)
     #expect(card.inlineImages == ["logo@example.org": Data([1])])
     let profile = try await client.profileSource(accountID: account.id, id: first)
     #expect(profile.inlineImages == card.inlineImages)
     #expect(client.state.selected?.id == second)
+}
+
+@MainActor @Test
+func lateBodyDownloadCannotReplaceTheNextReaderSelection() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let endpoint = ConversationMailbox()
+    let requested = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    defer { release.continuation.finish() }
+    let client = MailClient(directory: directory)
+    client.environment = FixtureCredentials().environment()
+    client.environment.makeAppleMailTransport = { account, address in
+        AppleMailTransport(accountID: account, address: address) { request in
+            if request.op == "fetch", request.body == true {
+                requested.continuation.yield(())
+                for await _ in release.stream {}
+            }
+            return try await endpoint.execute(request)
+        }
+    }
+    try await client.perform(.start)
+    var account = AccountSettings()
+    account.address = "owner@example.net"
+    account.appleMailAccountID = "synthetic-conversation"
+    try await client.storeAccount(account)
+    let uuid = try #require(UUID(uuidString: account.id))
+    let validity = try await client.transport(account.id).inventory(folder: "INBOX").uidValidity
+    let header = RemoteMessage(uid: 1, subject: "Contract", sender: "correspondent@example.org",
+        date: Date(timeIntervalSince1970: 1_600_000_001), messageID: "<turn-1@example.org>")
+    let waiting = try await client.cache(header, in: MailLocation(uuid, "INBOX", validity, 1), body: false, historical: true)
+    let next = RemoteMessage(uid: 5, subject: "Separate message", sender: "correspondent@example.org",
+        date: .now, messageID: "<turn-5@example.org>", text: "Already cached")
+    let cached = try await client.cache(next, in: MailLocation(uuid, "INBOX", validity, 5), body: true, historical: true)
+    let slow = Task {
+        defer { requested.continuation.finish() }
+        try await client.perform(.open(waiting))
+    }
+    var requests = requested.stream.makeAsyncIterator()
+    try #require(await requests.next() != nil)
+    try await client.perform(.open(cached))
+    #expect(client.state.selected?.body == "Already cached")
+    var selections = [String?]()
+    let observer = client.$state.sink { selections.append($0.selected?.id) }
+    defer { observer.cancel() }
+    release.continuation.finish()
+    try await slow.value
+    #expect(await endpoint.bodyRequests == [1])
+    #expect(selections.allSatisfy { $0 == cached })
+    #expect(client.state.selected?.body == "Already cached")
+    #expect(client.state.conversation.map(\.id) == [cached])
 }
 
 @MainActor @Test

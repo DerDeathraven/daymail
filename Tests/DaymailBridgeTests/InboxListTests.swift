@@ -5,6 +5,61 @@ import Testing
 @testable import DaymailBridge
 @testable import MailTransportKit
 
+@MainActor @Test
+func inboxSuggestionsGroupAcrossPagesAndRespectSavedRulesAndAccountApproval() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let client = MailClient(directory: directory)
+  client.environment = FixtureCredentials().environment()
+  try await client.perform(.start)
+  var personal = AccountSettings(), studio = AccountSettings()
+  personal.name = "Personal"
+  studio.name = "Studio"
+  client.accounts[personal.id] = AccountMailbox(settings: personal, folders: ["INBOX", "Receipts"])
+  client.accounts[studio.id] = AccountMailbox(settings: studio, folders: ["INBOX", "Archive"])
+  client.refreshState()
+  let result = Data(#"{"result":{"version":1,"risk":"ordinary","importance":"normal","actionNeeded":false,"category":"Receipts","explanation":"Receipt.","reviewReasons":[],"source":"local","processingComplete":true}}"#.utf8)
+  func insert(_ uid: UInt32, _ account: AccountSettings, sender: String) async throws -> String {
+    let uuid = try #require(UUID(uuidString: account.id))
+    let mail = RemoteMessage(uid: uid, subject: "Monthly receipt", sender: sender,
+                             date: .now.addingTimeInterval(-Double(300 - uid)), text: "Synthetic receipt.")
+    let id = try await client.cache(mail, in: MailLocation(uuid, "INBOX", 1, uid), body: true, historical: true)
+    try await client.repository.analyze(id, result: result, attention: false, review: false, riskBand: .safe)
+    return id
+  }
+  let first = try await insert(1, personal, sender: "Billing <receipts@example.org>")
+  let newest = try await insert(2, personal, sender: "Example <RECEIPTS@example.org>")
+  _ = try await insert(3, studio, sender: "receipts@example.org")
+  try await client.perform(.list(.accountInbox(accountID: studio.id), query: "unrelated", more: false))
+  #expect(client.state.messages.isEmpty)
+  let proposals = try await client.filingSuggestions(account: nil)
+  #expect(proposals.count == 2)
+  let grouped = try #require(proposals.first { $0.id.account == personal.id })
+  #expect(grouped.count == 2 && grouped.exampleID == newest)
+  let missing = try #require(proposals.first { $0.id.account == studio.id })
+  #expect(missing.draft(availableFolders: client.filingFolders(for: studio.id)).destination.isEmpty)
+  var rule = grouped.draft(availableFolders: client.filingFolders(for: personal.id))
+  #expect(rule.exactSubject == "Monthly receipt" && rule.destination == "Receipts" && !rule.enabled)
+  try await client.perform(.saveRule(rule))
+  #expect(try await client.filingSuggestions(account: personal.id).isEmpty)
+  #expect(try await client.filingSuggestions(account: studio.id).count == 1)
+  #expect(client.filingStatus(for: rule) == "Unapproved")
+  rule.enabled = true
+  try await client.perform(.saveRule(rule))
+  #expect(client.filingStatus(for: rule) == "Automatic filing off")
+  personal.automation = true
+  try await client.storeAccount(personal)
+  #expect(client.filingStatus(for: rule) == "Automatic for eligible mail")
+  rule.exactSubject = nil
+  rule.category = "Receipts"
+  try await client.perform(.saveRule(rule))
+  #expect(client.filingStatus(for: rule) == "Suggests a folder")
+  #expect(try await client.filingSuggestions(account: personal.id).isEmpty)
+  #expect(try await client.required(first).location.folder == "INBOX")
+  try await client.perform(.removeRule(rule.id))
+  #expect(try await client.filingSuggestions(account: personal.id).first?.count == 2)
+}
+
 private actor SearchMailbox {
   var searches = [String]()
   var headerRequests = [[UInt32]]()

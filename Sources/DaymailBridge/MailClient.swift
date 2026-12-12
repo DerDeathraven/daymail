@@ -99,7 +99,9 @@ public final class MailClient: ObservableObject {
   var manualSyncRequested = false
   var markerWrite: Task<Void, Error>?
   var syncIssues: [String: String] = [:]
-  var scope: MailScope = .attention, query = "", limit = 100
+  var scope: MailScope = .inbox, query = "", limit = 100
+  var listUnreadToday = false
+  var lastListedDay: DateInterval?
   var listRisk: TriageBand?, listSort: MailListSort = .newest
   var serverSearchRequest: UUID?
   var serverMatches: [ConnectedMailboxMatches] = []
@@ -227,8 +229,9 @@ public final class MailClient: ObservableObject {
     case .connectAppleMailAccount(let id, let address):
       try await connectAppleMailAccount(id: id, address: address)
     case .synchronize: try await sync()
-    case .list(let newScope, let q, let more, let risk, let sort):
-      let changed = scope != newScope || query != q || risk != listRisk || sort != listSort
+    case .list(let newScope, let q, let more, let risk, let sort, let unreadToday):
+      try Task.checkCancellation()
+      let changed = scope != newScope || query != q || risk != listRisk || sort != listSort || unreadToday != listUnreadToday
       if scope != newScope || query != q {
         serverSearchRequest = nil
         serverMatches.removeAll()
@@ -239,6 +242,7 @@ public final class MailClient: ObservableObject {
       query = q
       listRisk = risk
       listSort = sort
+      listUnreadToday = unreadToday
       limit = more && !changed ? limit + 100 : 100
       if more, !changed, moreServerHeaders, risk == nil, !serverMatches.isEmpty {
         let request = UUID()

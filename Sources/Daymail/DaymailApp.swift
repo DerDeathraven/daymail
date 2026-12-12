@@ -187,7 +187,14 @@ struct DaymailApp: App {
                 Button("Find Messages") { NotificationCenter.default.post(name: .focusMailSearch, object: nil) }.keyboardShortcut("f")
                 Divider()
                 ForEach(Array([Destination.mail(.attention), .mail(.inbox), .mail(.review)].enumerated()), id: \.offset) { index, destination in
-                    Button(destination.title) { desk.location = destination }.keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                    Button(destination.title) {
+                        if destination == .mail(.inbox) { desk.openInbox(.inbox) } else { desk.location = destination }
+                    }.keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                }
+                Divider()
+                Button("Filing Rules…") {
+                    openWindow(id: "mail")
+                    desk.showFilingSuggestions(account: nil)
                 }
             }
         }

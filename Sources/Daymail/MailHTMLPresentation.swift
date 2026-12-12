@@ -50,7 +50,7 @@ enum MailHTMLPresentation {
         """
 
     private static let readerStylesheet = """
-        :root { color-scheme: light dark; color: CanvasText; background: Canvas; font: 15px -apple-system, system-ui, sans-serif; }
+        :root { color-scheme: light dark; color: CanvasText; background: Canvas; font: 17px -apple-system, system-ui, sans-serif; }
         *, *::before, *::after { box-sizing: border-box; }
         #daymail-message { line-height: 1.55; overflow-wrap: anywhere; }
         p, ul, ol, dl, blockquote, pre { margin: 0 0 .85em; }

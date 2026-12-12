@@ -171,6 +171,8 @@ enum UnsubscribeParser {
         }
         let lines = unquoted(text).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         for (i, line) in lines.enumerated() {
+            // Both supported URL schemes contain a colon. Keep other lines available as labels.
+            guard line.contains(":") else { continue }
             guard !matches(line, #"^(?:list-(?:id|unsubscribe(?:-post)?)|authentication-results|dkim-signature):"#) else { continue }
             let found = line.matches(of: /(?:https:\/\/|mailto:)[^<>\s"']{1,8192}/.ignoresCase())
             guard found.count == 1, let match = found.first else { continue }

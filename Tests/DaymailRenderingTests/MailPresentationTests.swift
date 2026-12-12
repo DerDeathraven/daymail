@@ -1,8 +1,44 @@
 import Foundation
+import DaymailBridge
+import SwiftUI
 import XCTest
 
 final class MailPresentationTests: XCTestCase {
     private let documentID = "7E411F09-B4D6-49E7-A670-25BE9E5BB7C1"
+
+    @MainActor
+    func testNativeExcerptAppearsBeforeFirstHTMLLayoutAndResetsForAnotherMessage() async throws {
+        var mail = MessageItem()
+        mail.body = String(repeating: "A line of synthetic mail.\n", count: 600)
+        mail.htmlBody = "<div>Rendered text</div>"
+        func body(_ item: MessageItem, hidesHistory: Bool = false) -> some View {
+            MessageBody(message: item, display: .constant(MessageDisplayState(visualStyle: .reader)),
+                        compose: { _ in }, earlierSnippet: hidesHistory ? "Earlier message" : nil,
+                        compactPreview: true)
+                .frame(width: 350).fixedSize(horizontal: false, vertical: true)
+        }
+        let host = NSHostingView(rootView: body(mail))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 200),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.orderFront(nil)
+        // The main actor hasn't yielded to WebKit. Only a bounded native excerpt can be visible yet.
+        XCTAssertTrue((65...180).contains(host.fittingSize.height))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        while host.fittingSize.height >= 65, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue((1..<65).contains(host.fittingSize.height), "Only the single formatted line should remain.")
+
+        mail.id = UUID().uuidString
+        host.rootView = body(mail)
+        XCTAssertTrue((65...180).contains(host.fittingSize.height))
+        // A flattened plain-text alternative may contain text hidden by an HTML quote marker.
+        host.rootView = body(mail, hidesHistory: true)
+        XCTAssertLessThan(host.fittingSize.height, 65)
+    }
 
     func testOriginalKeepsNewsletterDesignAndBothStylesKeepItsCallToAction() throws {
         let html = """

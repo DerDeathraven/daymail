@@ -5,49 +5,56 @@ struct Workspace: View {
     @EnvironmentObject private var client: MailClient
     @EnvironmentObject private var desk: Desk
     @State private var selection: String?
+    @State private var mailboxOpen: MailboxOpen?
+    @State private var openFailure: String?
     @FocusState private var searchFocused: Bool
-    @State private var openedAccounts: Set<String> = []
+    @AppStorage("sidebar.moreMailboxes") private var moreMailboxes = false
+    @AppStorage("sidebar.smartTags") private var smartTags = false
+    @AppStorage("sidebar.tools") private var tools = false
+    @AppStorage("sidebar.openAccounts") private var openAccounts = ""
 
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
-                List(selection: $desk.location) {
-                    Section("Mailboxes") {
-                        ForEach([Destination.mail(.attention), .mail(.inbox), .mail(.review), .mail(.flagged), .mail(.annoyance), .mail(.drafts), .mail(.outbox)], id: \.self) { item in
-                            Label(item.title, systemImage: item.symbol).tag(item)
+                List(selection: Binding(get: { desk.location }, set: { destination in
+                    guard destination != desk.location else { return }
+                    if case .mail(let scope) = destination, destination.isInbox { desk.openInbox(scope) }
+                    else { desk.location = destination }
+                })) {
+                    Section {
+                        inboxRow(.inbox, name: "All Inboxes", symbol: "tray.full",
+                                 count: client.state.unreadTodayByAccount.values.reduce(0, +))
+                            .tag(Destination.mail(.inbox))
+                        ForEach(client.state.accounts) { account in accountRows(account) }
+                        navigationRow(.mail(.attention))
+                    } header: {
+                        HStack {
+                            Text("Inboxes")
+                            Spacer()
+                            Text("Unread today").textCase(nil)
                         }
                     }
-                    Section("Risk filters") {
-                        ForEach(Destination.riskFilters, id: \.self) { item in
-                            Label {
-                                Text(item.title)
-                            } icon: {
-                                Image(systemName: item.symbol).foregroundStyle(item.riskBand?.tint ?? Color.accentColor)
-                            }
-                            .tag(item)
+                    Section {
+                        sidebarGroup("More Mailboxes", expanded: $moreMailboxes) {
+                            ForEach([Destination.mail(.review), .mail(.flagged), .mail(.annoyance), .mail(.drafts), .mail(.outbox)]
+                                    + Destination.riskFilters, id: \.self) { navigationRow($0) }
                         }
-                    }
-                    Section("Smart Tags") {
-                        ForEach(MailSmartTag.allCases, id: \.self) { tag in
-                            Label(tag.title, systemImage: tag.symbol).tag(Destination.mail(.smartTag(tag)))
+                        sidebarGroup("Smart Tags", expanded: $smartTags) {
+                            ForEach(MailSmartTag.allCases, id: \.self) { navigationRow(.mail(.smartTag($0))) }
                         }
-                    }
-                    Section("Workspace") {
-                        ForEach([Destination.chat, .rules, .activity], id: \.self) { item in
-                            Label(item.title, systemImage: item.symbol).tag(item)
+                        sidebarGroup("Tools", expanded: $tools) {
+                            ForEach([Destination.rules, .chat, .activity], id: \.self) { navigationRow($0) }
+                            Menu {
+                                Button("Use Apple Mail Accounts…") { desk.sheet = .appleMailAccounts }
+                                Button("Add IMAP Account…") { desk.sheet = .account(AccountSettings()) }
+                            } label: { Label("Add Account", systemImage: "plus") }
+                                .menuStyle(.borderlessButton)
                         }
-                    }
-                    Section("Accounts") {
-                        ForEach(client.state.accounts) { account in
-                            accountRows(account)
-                        }
-                        Menu {
-                            Button("Use Apple Mail Accounts…") { desk.sheet = .appleMailAccounts }
-                            Button("Add IMAP Account…") { desk.sheet = .account(AccountSettings()) }
-                        } label: { Label("Add Account", systemImage: "plus") }
-                            .menuStyle(.borderlessButton)
                     }
                 }
+                .listStyle(.sidebar)
+                .font(.system(size: 15))
+                .environment(\.defaultMinListRowHeight, 30)
                 Divider()
                 if let id = desk.unsubscribeFeedbackMessageID,
                    let job = client.state.unsubscribeJobs.first(where: { $0.messageID == id }) {
@@ -70,7 +77,7 @@ struct Workspace: View {
                 }
                 MailSyncFooter(client: client, manualCheckVisible: desk.manualCheckVisible)
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 198, max: 260)
+            .navigationSplitViewColumnWidth(min: 210, ideal: 238, max: 300)
         } detail: {
             Group {
                 if desk.starting {
@@ -94,44 +101,41 @@ struct Workspace: View {
                         } else if scope == .drafts || scope == .outbox {
                             DraftList(isOutbox: scope == .outbox)
                         } else {
-                            HSplitView {
-                                VStack(spacing: 0) {
-                                    HStack {
-                                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                                        TextField("Search \(desk.locationTitle)", text: $desk.search)
-                                            .textFieldStyle(.plain).focused($searchFocused)
-                                            .help("Search text, from:sender, after:YYYY-MM-DD, or before:YYYY-MM-DD")
-                                        if !desk.search.isEmpty {
-                                            Button { desk.search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                                                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search")
+                            GeometryReader { available in
+                                let listWidth = max(270, min(475, available.size.width - 366))
+                                HSplitView {
+                                    VStack(spacing: 0) {
+                                        HStack {
+                                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                                            TextField("Search \(desk.locationTitle)", text: $desk.search)
+                                                .textFieldStyle(.plain).focused($searchFocused)
+                                                .help("Search text, from:sender, after:YYYY-MM-DD, or before:YYYY-MM-DD")
+                                            if !desk.search.isEmpty {
+                                                Button { desk.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                                    .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search")
+                                            }
+                                        }.padding(11)
+                                        MailListControls()
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.horizontal, 11).padding(.bottom, 8)
+                                        if let remaining = remainingInboxHeaders(scope) {
+                                            Text("Still importing · \(remaining.formatted()) headers left")
+                                                .font(.callout).foregroundStyle(.secondary)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.horizontal, 11).padding(.bottom, 6)
                                         }
-                                    }.padding(11)
-                                    MailListControls()
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 11).padding(.bottom, 8)
-                                    serverSearchLink(scope)
-                                    Divider()
-                                    MessageList(selection: $selection, scope: scope)
-                                }.frame(minWidth: 250, idealWidth: 310, maxWidth: 440)
-                                if let selected = client.state.selected, let row = selectedMailboxRow,
-                                   selected.id == row.id || selected.listSelectionID == row.listSelectionID {
-                                    Reader(message: selected)
-                                        .frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
-                                } else {
-                                    ContentUnavailableView("Select a message", systemImage: "envelope.open")
+                                        serverSearchLink(scope)
+                                        Divider()
+                                        MessageList(selection: $selection, scope: scope)
+                                    }.frame(minWidth: 270, idealWidth: min(355, listWidth), maxWidth: listWidth)
+                                    mailboxReader
                                         .frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
                                 }
                             }
                         }
                     case .chat: MailChat(open: { id in desk.location = .citedMessage(id) })
-                    case .citedMessage(let id):
-                        VStack(alignment: .leading, spacing: 0) {
-                            Button("Back to Ask Mail", systemImage: "chevron.left") { desk.location = .chat }
-                                .buttonStyle(.link).padding()
-                            Divider()
-                            if let message = client.state.selected, message.id == id { Reader(message: message) }
-                            else { ContentUnavailableView("Opening source message", systemImage: "envelope.open") }
-                        }.task(id: id) { await desk.run(.open(id)) }
+                    case .citedMessage(let id), .ruleExample(let id):
+                        SourceMessageReader(id: id, fromRules: desk.location == .ruleExample(id)).id(desk.location)
                     case .notificationMessage(let id):
                         NotificationDestination(id: id).id(id)
                     case .rules: RulesView()
@@ -175,12 +179,25 @@ struct Workspace: View {
             await desk.refreshList()
             // A new filter can expose a different matching member of the same selected row.
             guard !Task.isCancelled, selection == previousSelection,
-                  let row = selectedMailboxRow, let displayed = client.state.selected,
-                  displayed.listSelectionID == row.listSelectionID, displayed.id != row.id else { return }
-            await desk.run(.open(row.id))
+                  let row = selectedMailboxRow, mailboxOpen?.id != row.id else { return }
+            requestOpen(row)
         }
         .onChange(of: selection) { _, _ in
-            if case .mail = desk.location, let row = selectedMailboxRow { Task { await desk.run(.open(row.id)) } }
+            let row = selectedMailboxRow
+            if mailboxOpen?.id != row?.id { requestOpen(row) }
+        }
+        .task(id: mailboxOpen) {
+            guard let request = mailboxOpen else { return }
+            do {
+                try Task.checkCancellation()
+                try await client.perform(.open(request.id))
+                if !Task.isCancelled, mailboxOpen == request, client.state.selected?.id != request.id {
+                    openFailure = "This message is no longer available."
+                }
+            } catch {
+                guard !Task.isCancelled, mailboxOpen == request, !(error is CancellationError) else { return }
+                openFailure = error.localizedDescription
+            }
         }
         .onChange(of: desk.location) { old, new in
             if !old.isGlobalMailView || !new.isGlobalMailView {
@@ -197,6 +214,14 @@ struct Workspace: View {
             if case .mail = desk.location {} else { desk.location = .mail(.inbox) }
             Task { @MainActor in searchFocused = true }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+            .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange),
+                   NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))) { _ in
+            Task {
+                do { try await client.refreshMailboxDay() }
+                catch { desk.failure = error.localizedDescription }
+            }
+        }
         .sheet(item: $desk.sheet) { item in
             switch item {
             case .welcome: WelcomeGuide()
@@ -204,7 +229,7 @@ struct Workspace: View {
             case .account(let account): AccountEditor(settings: account)
             case .appleMailAccounts: AppleMailAccountPicker()
             case .folder(let id): NewFolderForm(accountID: id)
-            case .rule(let rule): RuleEditor(rule: rule)
+            case let .rule(rule, review): RuleEditor(rule: rule, reviewingSuggestion: review)
             case .correct(let message): CorrectionForm(message: message)
             case .annoyanceList(let sender): AnnoyanceListEditor(sender: sender)
             }
@@ -214,25 +239,72 @@ struct Workspace: View {
         } message: { Text(desk.failure ?? "") }
     }
 
+    @ViewBuilder private func sidebarGroup<Content: View>(_ title: LocalizedStringKey, expanded: Binding<Bool>,
+                                                          @ViewBuilder content: () -> Content) -> some View {
+        Button {
+            expanded.wrappedValue.toggle()
+        } label: {
+            HStack {
+                Text(title).font(.body.weight(.medium))
+                Spacer()
+                Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
+        if expanded.wrappedValue { content().padding(.leading, 8) }
+    }
+
+    private func navigationRow(_ item: Destination) -> some View {
+        Label {
+            Text(item.title)
+        } icon: {
+            Image(systemName: item.symbol).foregroundStyle(item.riskBand?.tint ?? Color.accentColor)
+        }.tag(item)
+    }
+
+    private func inboxRow(_ scope: MailScope, name: String, symbol: String, count: Int) -> some View {
+        HStack(spacing: 4) {
+            Button {
+                desk.openInbox(scope)
+            } label: {
+                Label(name, systemImage: symbol).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if count > 0 {
+                Button {
+                    desk.openInbox(scope, unreadOnly: true)
+                } label: {
+                    Text(count, format: .number).font(.callout.monospacedDigit().weight(.medium))
+                        .padding(.horizontal, 7).frame(minWidth: 28, minHeight: 24)
+                        .background(.quaternary, in: Capsule())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("\(name), \(count) unread today")
+                .help("Show unread messages from today in " + name)
+            }
+        }
+    }
+
     @ViewBuilder private func accountRows(_ account: AccountMailbox) -> some View {
         let name = account.settings.name.isEmpty ? account.settings.address : account.settings.name
-        let expanded = openedAccounts.contains(account.id)
-        HStack(spacing: 6) {
+        let opened = Set(openAccounts.split(separator: " ").map(String.init))
+        let expanded = opened.contains(account.id)
+        HStack(spacing: 5) {
             Button {
-                if expanded { openedAccounts.remove(account.id) } else { openedAccounts.insert(account.id) }
+                var next = opened
+                if expanded { next.remove(account.id) } else { next.insert(account.id) }
+                openAccounts = next.sorted().joined(separator: " ")
             } label: {
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 14, height: 22)
-                    .contentShape(Rectangle())
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(width: 17, height: 26).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(expanded ? "Hide folders for " + name : "Show folders for " + name)
-            .help(expanded ? "Hide folders" : "Show folders")
-            Label(name, systemImage: "at")
+            inboxRow(.accountInbox(accountID: account.id), name: name, symbol: "tray",
+                     count: client.state.unreadTodayByAccount[account.id, default: 0])
         }
-        .contentShape(Rectangle())
         .tag(Destination.mail(.accountInbox(accountID: account.id)))
         .accessibilityIdentifier("inbox.account." + account.id)
         .help(account.settings.address)
@@ -245,6 +317,17 @@ struct Workspace: View {
             Button("New Folder…", systemImage: "folder.badge.plus") { desk.sheet = .folder(account.id) }
                 .buttonStyle(.plain).padding(.leading, 20)
         }
+    }
+
+    private func remainingInboxHeaders(_ scope: MailScope) -> Int? {
+        let accounts: [AccountMailbox]
+        switch scope {
+        case .inbox: accounts = client.state.accounts
+        case .accountInbox(let id): accounts = client.state.accounts.filter { $0.id == id }
+        default: return nil
+        }
+        let count = accounts.reduce(0) { $0 + (client.state.accountSync[$1.id]?.remainingInboxHeaders ?? 0) }
+        return count > 0 ? count : nil
     }
 
     @ViewBuilder private func serverSearchLink(_ scope: MailScope) -> some View {
@@ -281,15 +364,98 @@ struct Workspace: View {
         let query: String
         let risk: TriageBand?
         let sort: MailListSort
+        let unreadToday: Bool
     }
 
     private var searchKey: SearchKey {
-        SearchKey(location: desk.location, query: desk.search, risk: desk.activeRisk, sort: desk.sortOrder)
+        SearchKey(location: desk.location, query: desk.search, risk: desk.activeRisk, sort: desk.sortOrder, unreadToday: desk.unreadToday)
     }
 
     private var selectedMailboxRow: MessageItem? {
-        guard let selection else { return nil }
-        return client.state.messages.first { $0.listSelectionID == selection }
+        guard case .mail(let scope) = desk.location, let selection else { return nil }
+        return client.state.messages.first { $0.listSelectionID == selection && $0.isAnnoyanceHeld == (scope == .annoyance) }
+    }
+
+    @ViewBuilder private var mailboxReader: some View {
+        if let row = selectedMailboxRow {
+            if let selected = client.state.selected, selected.isAnnoyanceHeld == row.isAnnoyanceHeld,
+               selected.id == (mailboxOpen?.id ?? row.id),
+               selected.id == row.id || selected.listSelectionID == row.listSelectionID {
+                Reader(message: selected)
+            } else if let openFailure, mailboxOpen?.listID == row.listSelectionID {
+                ContentUnavailableView {
+                    Label("Message unavailable", systemImage: "envelope")
+                } description: {
+                    Text(verbatim: openFailure)
+                } actions: {
+                    Button("Retry") { requestOpen(row) }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    if mailboxOpen?.listID != row.listSelectionID || mailboxOpen?.id == row.id {
+                        Text(verbatim: row.subject.isEmpty ? "(No subject)" : row.subject)
+                            .font(.title2.weight(.semibold))
+                        Text(verbatim: row.readerSender).font(.headline)
+                        if row.hasRiskWarning {
+                            Label(row.riskLabel, systemImage: row.riskBand?.symbol ?? "exclamationmark.triangle")
+                            Text(verbatim: row.senderDomain ?? String(localized: "Sender domain unavailable"))
+                        } else if !row.snippet.isEmpty {
+                            Text(verbatim: row.snippet).lineLimit(4)
+                        }
+                    }
+                    ProgressView("Loading message…").controlSize(.small)
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        } else {
+            ContentUnavailableView("Select a message", systemImage: "envelope.open")
+        }
+    }
+
+    private struct MailboxOpen: Equatable {
+        let id: String
+        let listID: String
+        let attempt = UUID()
+    }
+
+    private func requestOpen(_ row: MessageItem?) {
+        openFailure = nil
+        mailboxOpen = row.map { MailboxOpen(id: $0.id, listID: $0.listSelectionID) }
+    }
+}
+
+private struct SourceMessageReader: View {
+    @EnvironmentObject private var client: MailClient
+    @EnvironmentObject private var desk: Desk
+    @State private var failure: String?
+    let id: String
+    let fromRules: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(fromRules ? "Back to Filing Rules" : "Back to Ask Mail", systemImage: "chevron.left") {
+                desk.location = fromRules ? .rules : .chat
+            }.buttonStyle(.link).padding()
+            Divider()
+            if let message = client.state.selected, message.id == id {
+                Reader(message: message)
+            } else if let failure {
+                ContentUnavailableView("Message unavailable", systemImage: "envelope", description: Text(failure))
+            } else {
+                ProgressView("Opening source message…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task {
+            do {
+                if fromRules { try await client.perform(.list(.inbox, query: "", more: false)) }
+                try Task.checkCancellation()
+                try await client.perform(.open(id))
+                if client.state.selected?.id != id { failure = "This message is no longer available here." }
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
+        }
     }
 }
 
@@ -475,13 +641,25 @@ struct MailListControls: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) { menus }.fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: 5) { menus }
+            HStack(spacing: 8) { unreadToggle; menus }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 6) {
+                unreadToggle
+                HStack(spacing: 8) { menus }
+            }
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .controlSize(.small)
+    }
+
+    @ViewBuilder private var unreadToggle: some View {
+        if desk.location.isInbox {
+            Toggle(isOn: $desk.unreadToday) {
+                Label("Unread today", systemImage: desk.unreadToday ? "checkmark.circle.fill" : "envelope.badge")
+                    .font(.callout.weight(.medium))
+            }.toggleStyle(.button).buttonStyle(.bordered)
+                .accessibilityIdentifier("inbox.unreadToday")
+        }
     }
 
     @ViewBuilder private var menus: some View {
@@ -522,7 +700,7 @@ struct MailListControls: View {
             Text(name)
             Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
         }
-        .font(.caption).foregroundStyle(.primary).lineLimit(1)
+        .font(.callout).foregroundStyle(.primary).lineLimit(1)
         .padding(.horizontal, 6).padding(.vertical, 3)
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 5))
         .contentShape(Rectangle())
@@ -603,6 +781,7 @@ struct MessageList: View {
                 if client.state.hasMore {
                     loadMoreButton
                 }
+                if desk.unreadToday { Button("Show full inbox") { desk.openInbox(scope) } }
                 if desk.activeRisk != nil {
                     Button("Show all risks") { desk.activeRisk = nil }
                 }
@@ -625,6 +804,9 @@ struct MessageList: View {
     }
 
     private var emptyState: (String, String, String) {
+        if desk.unreadToday && desk.search.isEmpty && desk.activeRisk == nil {
+            return ("No unread mail today", "envelope.open", "Show the full inbox to see earlier or already-read mail.")
+        }
         if !desk.search.isEmpty { return ("No matches", "magnifyingglass", "Try another search in this mailbox.") }
         if let risk = desk.activeRisk, !desk.location.isGlobalMailView {
             return ("No matching messages", risk.symbol, "No messages in this mailbox match the selected risk.")
@@ -686,21 +868,21 @@ private struct MailboxConversationList: View {
             }
             .frame(width: 15)
             .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
-                    Text(message.sender.isEmpty ? message.senderAddress : message.sender)
-                        .fontWeight(message.isRead ? .regular : .semibold).lineLimit(1)
+                    Text(verbatim: message.readerSender)
+                        .font(.system(size: 16, weight: message.isRead ? .regular : .semibold)).lineLimit(1).help(message.senderAddress)
                     Spacer(minLength: 3)
                     if !message.isRead {
                         Circle().fill(Color.accentColor).frame(width: 6, height: 6)
                             .accessibilityLabel("Unread")
                     }
-                    Text(timestamp(message.date)).font(.caption).foregroundStyle(.secondary).fixedSize()
+                    Text(timestamp(message.date)).font(.callout).foregroundStyle(.secondary).fixedSize()
                         .accessibilityLabel(message.date.formatted(date: .complete, time: .shortened))
                 }
                 HStack(spacing: 4) {
                     Text(message.subject.isEmpty ? "(No subject)" : message.subject)
-                        .font(.subheadline.weight(.medium)).lineLimit(1)
+                        .font(.system(size: 15, weight: .medium)).lineLimit(1)
                     if message.conversationCount > 1 {
                         Text("\(message.conversationCount)")
                             .font(.caption.monospacedDigit().weight(.medium))
@@ -717,17 +899,17 @@ private struct MailboxConversationList: View {
                 if message.hasRiskWarning {
                     let domain = message.senderDomain
                     Text(verbatim: domain ?? String(localized: "Sender domain unavailable"))
-                        .font(.caption.weight(.medium))
+                        .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(domain.map { "Sender domain: " + $0 } ?? "Sender domain unavailable")
                         .help(message.senderAddress)
                 } else if !message.snippet.isEmpty {
-                    Text(message.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(message.snippet).font(.body).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
         }
-        .padding(.leading, 7).padding(.vertical, 4)
+        .padding(.leading, 7).padding(.vertical, 7)
         .overlay(alignment: .leading) {
             Rectangle()
                 .fill((message.riskBand?.tint ?? .secondary).opacity(contrast == .increased ? 1 : 0.8))

@@ -830,6 +830,87 @@
         "docs/marketing/daymail-notification.webp",
         "docs/marketing/daymail-sidebar.webp"
       ]
+    },
+    {
+      "id": "HIST-052",
+      "status": "2026-12-11",
+      "title": "Show the selected email while the rest of the reader loads",
+      "body": [
+        "A mailbox click used to leave “Select a message” on screen until the full conversation and newsletter actions were ready. The reader now shows the selected header immediately and publishes the body as soon as its local checks and resources are ready. A missing body can be retried from the reader. During the first formatted layout, a short text excerpt or a formatting indicator keeps the reading pane visible.",
+        "The newsletter footer scan skips plain-text lines that cannot contain a URL. In a release benchmark with a synthetic 1,000-line newsletter, the median scan fell from 113 to 31 milliseconds with HTML and from 105 to 24 milliseconds with plain text. A label on a preceding line still identifies its unsubscribe link.",
+        "Synthetic Mac tests switched from a suspended download to a cached email, verified that a late response could not replace it, and checked the transition from native text to formatted mail. The first published body included its checked sender warning, inline image and usable attachment. Mobile readers should preserve these selection, warning and content boundaries."
+      ],
+      "files": [
+        "Sources/Daymail/Workspace.swift",
+        "Sources/Daymail/PreviewContent.swift",
+        "Sources/DaymailBridge/Reading.swift",
+        "Tests/DaymailBridgeTests/ConversationTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
+        "Tests/DaymailRenderingTests/MailPresentationTests.swift",
+        "Packages/MailTransportKit/Sources/MailTransportKit/Unsubscribe.swift"
+      ]
+    },
+    {
+      "id": "HIST-053",
+      "status": "2026-12-11",
+      "title": "Repair Apple Mail reply preparation and shorten reply anonymization",
+      "body": [
+        "Native reply preparation now reads Mail’s attachment count directly and tolerates trailing spaces or line breaks when it verifies the edited body. The automation tests exercise empty and inherited attachments, edited recipients and uncertain handoffs.",
+        "Codex reply redaction now requests short phrases keyed to their source or writing field. This avoids generating nested turn records and can recover a verified target in the same pass when optional history is unusable. When the source material and guidance match the previous source-only suggestion, a revision reuses the filtered phrases and anonymizes the current draft, instructions and earlier proposals locally. In one synthetic test with three sources, long account guidance and a mock provider, the installed model took 11.6 seconds for the first reply and 1.5 seconds for its revision. The same fixture previously took 15.9 and 12.7 seconds.",
+        "This change affects the local anonymization prompt for Codex replies. Triage continues to use its existing instructions, schema and revision. Tests cover citation scope, required owner inputs, privacy filtering, consent and archive migration. Mobile clients must retain these boundaries and keep sending under the owner’s control."
+      ],
+      "files": [
+        "Packages/MailTransportKit/Sources/MailTransportKit/Resources/AppleMail.js",
+        "Packages/MailTransportKit/Tests/AppleMailAutomation/AppleMail.test.js",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/IntelligenceTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-054",
+      "status": "2026-12-12",
+      "title": "Put account inboxes and today’s unread mail first",
+      "body": [
+        "Moved accounts above secondary mailboxes, tags and tools and increased text sizes in the mailbox and reader. Each unread count opens its account’s matching messages.",
+        "Added a review screen for grouped AI folder suggestions with an example message, a folder picker and an explicit approval decision. Existing rules remain editable by account.",
+        "Verified account isolation, mixed-read threads, day boundaries and suggestion review with synthetic mail. Compared light and dark inbox captures at the minimum and default window sizes."
+      ],
+      "files": [
+        "Sources/Daymail/Workspace.swift",
+        "Sources/Daymail/ToolsViews.swift",
+        "Packages/MailStore/Sources/MailStore/InboxOverview.swift",
+        "Tests/DaymailBridgeTests/InboxListTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-055",
+      "status": "2026-12-12",
+      "title": "Make conversation and sender details easier to scan",
+      "body": [
+        "Grouped the numbered thread entries in the reader inspector. Sender names lead each row, and a tinted number marks the visible message. Fold Conversation to reach the sender while keeping summary progress in view.",
+        "Kept the latest exchange visible and placed older exchanges and the matched Mac Contacts card under separate disclosures. Narrow readers have the same controls under Details.",
+        "Checked wide and compact native readers with synthetic mail, including message jumps, summary priority and the conversation disclosure."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/SenderProfile.swift",
+        "Sources/Daymail/PhonebookContextView.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-056",
+      "status": "2026-12-12",
+      "title": "Prepare the Daymail 0.9.0 Mac preview",
+      "body": [
+        "This preview brings together account inboxes, today’s unread counts, filing-rule review and the redesigned conversation inspector. It also includes faster feedback when opening a message and fixes for Apple Mail replies and reply anonymization.",
+        "The app and its embedded mail service use version 0.9.0. GitHub assigns the distribution build number and publishes the Apple silicon disk image and its SHA-256 checksum after its tests and packaging checks pass."
+      ],
+      "files": [
+        "scripts/project.rb",
+        "Daymail.xcodeproj/project.pbxproj",
+        ".github/workflows/daymail-dmg.yml"
+      ]
     }
   ]
 }

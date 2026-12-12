@@ -34,6 +34,32 @@ private struct ThreadFixture {
   }
 }
 
+@Test func unreadDayCountsMessagesBeforeGroupingAndPagination() async throws {
+  let f = try ThreadFixture()
+  defer { try? FileManager.default.removeItem(at: f.directory) }
+  let other = UUID()
+  _ = try await f.insert(99)
+  let first = try await f.insert(100, wire: "start@example.test")
+  let reply = try await f.insert(101, wire: "reply@example.test", refs: ["start@example.test"])
+  let read = try await f.insert(102, wire: "read@example.test", refs: ["start@example.test"])
+  try await f.store.updateFlags(read.id, read: true, flagged: nil)
+  _ = try await f.insert(103, account: other)
+  _ = try await f.insert(104, folder: "Sent")
+  _ = try await f.insert(105, sender: "held@example.test")
+  try await f.store.addAnnoyanceRule(AnnoyanceRule(kind: .sender, value: "held@example.test"))
+  _ = try await f.insert(106)
+  let day = DateInterval(start: Date(timeIntervalSince1970: 100), duration: 6)
+  let filter = MailFilter.unreadInbox(account: f.account, day: day)
+  #expect(try await f.store.unreadInboxCounts(on: day) == [f.account.uuidString: 2, other.uuidString: 1])
+  for sort in [MailListOrder.newest, .oldest, .importantFirst] {
+    #expect(try await f.store.conversationPage(filter: filter, limit: 1, sort: sort).map(\.id) == [reply.id])
+    #expect(try await f.store.conversationPage(filter: filter, limit: 1, offset: 1, sort: sort).isEmpty)
+  }
+  try await f.store.updateFlags(reply.id, read: true, flagged: nil)
+  #expect(try await f.store.conversationPage(filter: filter).first?.id == first.id)
+  #expect(try await f.store.unreadInboxCounts(on: DateInterval(start: day.end, duration: 10)) == [f.account.uuidString: 1])
+}
+
 @Test func conversationsResolveLateParentsAcrossFoldersAndDeduplicateMailboxCopies() async throws {
   let f = try ThreadFixture()
   defer { try? FileManager.default.removeItem(at: f.directory) }
