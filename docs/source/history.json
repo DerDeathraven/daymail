@@ -901,10 +901,10 @@
     {
       "id": "HIST-056",
       "status": "2026-12-12",
-      "title": "Prepare the Daymail 0.9.0 Mac preview",
+      "title": "Publish and verify Daymail 0.9.0 preview build 7",
       "body": [
         "This preview brings together account inboxes, today’s unread counts, filing-rule review and the redesigned conversation inspector. It also includes faster feedback when opening a message and fixes for Apple Mail replies and reply anonymization.",
-        "The app and its embedded mail service use version 0.9.0. GitHub assigns the distribution build number and publishes the Apple silicon disk image and its SHA-256 checksum after its tests and packaging checks pass."
+        "GitHub published daymail-preview-7-1 from commit 90ecd59 after the mail-store, Apple Mail automation, handbook and native rendering checks passed. The public download matched SHA-256 8d35bd3053a95ef1be867729befa02539ea7e5677ca557aae7456773c710472b. On the mounted disk image, the app and mail service reported 0.9.0 build 7 and passed strict signature verification. The preview is ad-hoc signed for Apple silicon and has no Apple notarization."
       ],
       "files": [
         "scripts/project.rb",
