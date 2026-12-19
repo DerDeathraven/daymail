@@ -9,7 +9,6 @@ import MailStore
 import SwiftUI
 import Synchronization
 import WebKit
-import Vision
 import XCTest
 
 private extension View {
@@ -1453,7 +1452,8 @@ final class ScreenTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         func openSettings(_ settings: AccountSettings) async throws {
-            let host = NSHostingView(rootView: AccountEditor(settings: settings).environmentObject(client))
+            let host = NSHostingView(rootView: AccountEditor(settings: settings)
+                .environmentObject(client).environment(\.accessibilityEnabled, true))
             window.contentView = host
             window.makeKeyAndOrderFront(nil)
             try await Task.sleep(for: .milliseconds(350))
@@ -1462,8 +1462,21 @@ final class ScreenTests: XCTestCase {
                 document.scrollToVisible(NSRect(x: 0, y: document.bounds.maxY - 5, width: 1, height: 5))
             }
         }
-        // SwiftUI buttons are drawn by the hosting view. Locate labels only within
-        // this synthetic window, then send real pointer events to the controls.
+        // SwiftUI form rows can be missing from the scroll view's accessibility
+        // children. Hit-test the visible controls in-process, then click the
+        // named button's center. This also works on Macs without a Neural Engine.
+        func buttonFrame(_ title: String, in surface: NSView, window: NSWindow) -> NSRect? {
+            let screen = window.convertToScreen(surface.convert(surface.bounds, to: nil))
+            for y in stride(from: screen.minY + 6, to: screen.maxY, by: 12) {
+                for x in stride(from: screen.minX + 6, to: screen.maxX, by: 12) {
+                    guard let node = surface.accessibilityHitTest(NSPoint(x: x, y: y)) as AnyObject?,
+                          node.accessibilityRole?() == .button,
+                          node.accessibilityLabel?() == title || node.accessibilityTitle?() == title else { continue }
+                    return node.accessibilityFrame?()
+                }
+            }
+            return nil
+        }
         func press(_ title: String) async throws {
             try await Task.sleep(for: .milliseconds(500))
             let current = window.attachedSheet ?? window
@@ -1471,18 +1484,9 @@ final class ScreenTests: XCTestCase {
             surface.layoutSubtreeIfNeeded()
             let frame = surface.bounds
             try exportScreenshot(of: surface, rect: frame, name: "Profile " + title, doubleResolution: true)
-            let bitmap = try XCTUnwrap(surface.bitmapImageRepForCachingDisplay(in: frame))
-            surface.cacheDisplay(in: frame, to: bitmap)
-            let request = VNRecognizeTextRequest()
-            request.recognitionLanguages = ["en-US"]
-            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
-            let labels = request.results?.compactMap { $0.topCandidates(1).first } ?? []
-            let label = try XCTUnwrap(labels.last { $0.string.localizedCaseInsensitiveContains(title) }, title)
-            let range = try XCTUnwrap(label.string.range(of: title, options: .caseInsensitive))
-            let bounds = try XCTUnwrap(label.boundingBox(for: range)).boundingBox
-            let y = surface.isFlipped ? 1 - bounds.midY : bounds.midY
-            let point = NSPoint(x: bounds.midX * frame.width, y: y * frame.height)
-            try click(at: surface.convert(point, to: nil), in: current)
+            let bounds = try XCTUnwrap(buttonFrame(title, in: surface, window: current), title)
+            let point = NSPoint(x: bounds.midX, y: bounds.midY)
+            try click(at: current.convertPoint(fromScreen: point), in: current)
         }
         try await openSettings(account)
         try await press("Build Writing Style Guide")
