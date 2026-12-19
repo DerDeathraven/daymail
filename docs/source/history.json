@@ -1114,6 +1114,22 @@
         ".github/workflows/daymail-dmg.yml",
         "docs/distribution.md"
       ]
+    },
+    {
+      "id": "HIST-069",
+      "status": "2026-12-19",
+      "title": "Publish and verify Daymail 0.10.0 preview build 9.1",
+      "body": [
+        "GitHub published daymail-preview-9-1 from commit 34f341f. The first attempt stopped when the virtual Mac could not recognize text in the account wizard. The test now locates the buttons through SwiftUI accessibility and clicks them in the synthetic window. All 63 native tests passed locally and the release workflow passed on GitHub.",
+        "The JLCD link delivered Daymail.dmg without a login. Its SHA-256 was 75141d8a4db37560715ae568f833aaf8b71efb73ec3c1ce80e53b779fdb31435. The disk image matched the signed feed. The app and mail service passed strict signature checks and contained the same JLCD icon and version. Apple has not notarized this preview.",
+        "An isolated Sparkle host simulating an older build verified the public feed and found build 9.1. A host reporting 9.1 was up to date. Older public builds require one manual installation. A future release will exercise the first public upgrade from 9.1. Mobile releases must use their platform update service and preserve drafts."
+      ],
+      "files": [
+        ".github/workflows/daymail-dmg.yml",
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
+        "docs/distribution.md",
+        "scripts/release/appcast.sh"
+      ]
     }
   ]
 }

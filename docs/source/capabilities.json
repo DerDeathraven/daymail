@@ -345,11 +345,11 @@
     },
     {
       "id": "OPS-02",
-      "status": "Implemented on macOS · Update rollout pending",
+      "status": "Available in macOS preview 0.10.0 and later",
       "title": "Download and update Daymail for Mac",
       "body": [
         "The macOS release workflow packages the Apple silicon application and third-party notices for macOS 26 or later. Each release includes Daymail.dmg and a SHA-256 checksum. A preview is ad-hoc signed and has no Apple notarization. Its release title identifies it as a preview. macOS may block it on first open.",
-        "The JLCD download and Daymail Mail Service use the same mint envelope and sunrise as the app. People on older builds need to install an update-enabled copy in Applications once.",
+        "The JLCD download and Daymail Mail Service use the same mint envelope and sunrise as the app. Preview 0.10.0 build 9.1 is the first release with automatic updates. People on older builds need to quit Daymail and install an update-enabled copy in Applications once.",
         "The packaged app checks daily and shows the version and build when a download is ready. Choose Review Update to restart sooner or quit Daymail to install it. Finish any open message first. Daymail → Check for Updates starts a manual check. Settings → General → Software updates controls scheduled checks and installation.",
         "Checks use a signed Sparkle feed and a signed disk image. Mail and account details stay out of update requests. Development builds, isolated libraries and notification-only launches do not start the updater. The service stops during replacement and can resume when Daymail next opens.",
         "The public app uses an installed copy of Google Chrome for newsletter preference pages. Daymail opens a separate browser session for that operation. Email and one-click unsubscribe can run without Chrome.",

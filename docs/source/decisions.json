@@ -395,6 +395,7 @@
         "Publish clearly labeled previews while Developer ID signing is being set up. The same download URL can later serve a notarized build. When signing is enabled, a signing or notarization failure stops publication.",
         "Use Sparkle in the foreground Mac app. The JLCD website already follows the latest GitHub release. Publish appcast.xml alongside the same disk image so a second server cannot drift out of sync. Each feed names one exact tag. Include the run and attempt in the build number so a retry can deliver a newer build.",
         "Pin the Daymail update key, require a signed feed for this bundle identifier and verify the download before extraction. Keep the signing secret in the daymail-release environment so only main can use it. Sign the finished image after stapling. A missing signature or a key mismatch stops publication for either channel. Only the ad-hoc app needs a library validation exception to load Sparkle without a team identity.",
+        "Keep the first update-enabled build available by tag. Older installs lack a feed reader, so the release notes explain how to replace the app once. Preview 9.1 confirmed that the JLCD download and the signed feed resolve to the same disk image.",
         "Let the owner finish a draft before installation. Stop only the authenticated helper for this installation and leave its login approval intact. Mobile clients should use the platform update service and protect unfinished work and account privacy."
       ],
       "files": [
