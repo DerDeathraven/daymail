@@ -8,9 +8,17 @@ struct Reader: View {
 
     var body: some View {
         let messages = client.state.conversation
-        let members = messages.contains { $0.id == message.id } ? messages : [message]
+        let hasAnchor = messages.contains { $0.id == message.id }
+        let members = hasAnchor ? messages : [message]
+        let ready = hasAnchor && message.bodyLoadError == nil
         ConversationReader(anchor: message, messages: members) { id in
             try await client.conversationMessage(id, anchorID: message.id)
+        }
+        // Only a displayed, loaded anchor counts as an open. Repainting a card or
+        // choosing Mark as Unread must not trigger another read.
+        .task(id: ready) {
+            guard ready else { return }
+            await client.markDisplayedMessageRead(message.id)
         }
         .id([message.accountID, message.id])
     }
@@ -473,6 +481,7 @@ private struct ConversationMap: View {
         .accessibilityValue(Text(verbatim: recap))
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityIdentifier("conversation.jump." + item.id)
+        .contextMenu { CopyAIContextButton(message: item) }
     }
 
     @ViewBuilder private func metadata(for item: MessageItem) -> some View {
@@ -549,6 +558,7 @@ private struct ConversationCard: View {
             .padding(.horizontal, 20).padding(.top, 14)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("conversation.byline." + item.id)
+            .contextMenu { CopyAIContextButton(message: item) }
             if let message = displayed {
                 MessagePresentation(message: message, inConversation: true, earlierSnippet: earlierSnippet,
                                     isCurrent: isCurrent, display: $display)
@@ -647,6 +657,18 @@ private extension MessageItem {
     var directionTint: Color { isConversationSent ? .blue : .purple }
 }
 
+struct CopyAIContextButton: View {
+    @EnvironmentObject private var desk: Desk
+    let message: MessageItem
+
+    var body: some View {
+        Button("Copy as AI Context", systemImage: "doc.on.doc") {
+            Task { await desk.copyAIContext(for: message) }
+        }
+        .help("Copy this email and its conversation notes as Markdown, including names and addresses.")
+    }
+}
+
 private struct MessagePresentation: View {
     @EnvironmentObject private var client: MailClient
     @EnvironmentObject private var desk: Desk
@@ -687,6 +709,8 @@ private struct MessagePresentation: View {
                 Label(message.isFlagged ? "Remove Flag" : "Flag", systemImage: message.isFlagged ? "flag.fill" : "flag")
             }.foregroundStyle(message.isFlagged ? Color.orange : Color.primary)
             Menu {
+                CopyAIContextButton(message: message)
+                Divider()
                 Button(message.isRead ? "Mark as Unread" : "Mark as Read") { Task { await desk.run(.read(message.id, !message.isRead)) } }
                 Menu("Move to Folder") {
                     ForEach(client.state.accounts.first { $0.id == message.accountID }?.folders ?? [], id: \.self) { path in
@@ -800,13 +824,6 @@ private struct MessagePresentation: View {
 }
 
 extension MessageItem {
-    var displayedSmartTags: [MailSmartTag] {
-        guard !smartTags.isEmpty, risk == "ordinary", !hasRiskWarning else { return [] }
-        return MailSmartTag.allCases.filter { smartTags.contains($0) }
-    }
-
-    var smartTagSummary: String { displayedSmartTags.map(\.title).joined(separator: ", ") }
-
     func analysisVersionLabel(in state: ClientState) -> String {
         analysisVersionLabel(current: state.accounts.first { $0.id == accountID }?.settings.analysisRevision
             ?? state.analysisPromptVersion)

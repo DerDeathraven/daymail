@@ -468,6 +468,11 @@ extension MessageStore {
   }
 
   @discardableResult public func finishMailSummary(_ work: MailSummaryWork, summary: String) throws -> Bool {
+    try finishMailSummary(work, summary: summary, localNote: nil)
+  }
+
+  @discardableResult public func finishMailSummary(_ work: MailSummaryWork, summary: String,
+                                                    localNote: LocalMailNote?) throws -> Bool {
     let text = summary.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return false }
     return try db.transaction {
@@ -483,6 +488,9 @@ extension MessageStore {
       guard sqlite3_changes(db.handle) == 1 else { return false }
       if case let .message(turn) = work {
         let key = turn.key
+        if key.held == 0, let localNote {
+          try recordLocalNote(turn.message, revision: key.revision, note: localNote)
+        }
         // A one-message thread has exactly the same evidence as the message. Publish both
         // results atomically and retire any redundant recap job for this scope.
         try db.run("""

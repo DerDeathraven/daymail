@@ -16,6 +16,7 @@ extension MailClient {
         } catch is CancellationError {
           return
         } catch {
+          self?.diagnose("Profile maintenance", error: error)
           self?.state.status = "Profile updates paused. " + error.localizedDescription
         }
         do { try await Task.sleep(for: delay) } catch { return }
@@ -51,6 +52,7 @@ extension MailClient {
     if changed, environment.schedulesBackgroundWork, batch.contains(where: { !$0.message.historical }) {
       Task(priority: .utility) { await self.processAnalysis(profileLimit: 2, mailSummaryLimit: 4) }
     }
+    if !batch.isEmpty { diagnose("Profile indexing", "messages=\(batch.count)") }
     return batch.count
   }
 
@@ -165,10 +167,14 @@ extension MailClient {
         replyAuthor: row.isConversationSent ? .owner : .correspondent)
       let summary = try await intelligence.summarizeInteraction(evidence, with: work.participant.address)
       try Task.checkCancellation()
-      if try await repository.finishProfileSummary(work, summary: summary) { state.profileRevision &+= 1 }
+      if try await repository.finishProfileSummary(work, summary: summary) {
+        diagnose("Contact summary saved", account: row.location.account.uuidString, item: row.id)
+        state.profileRevision &+= 1
+      }
     } catch is CancellationError {
       throw CancellationError()
     } catch {
+      diagnose("Contact summary", "Deferred for retry", account: row.location.account.uuidString, item: row.id, error: error)
       try await repository.deferProfileSummary(work, until: Date().addingTimeInterval(15 * 60))
     }
   }

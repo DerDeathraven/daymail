@@ -15,16 +15,24 @@ t.package_product_dependencies << dep
 bf = p.new(Xcodeproj::Project::Object::PBXBuildFile)
 bf.product_ref = dep
 t.frameworks_build_phase.files << bf
-def link_package_product(project, target, name)
+def link_package_product(project, target, name, package = nil)
   dependency = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
   dependency.product_name = name
+  dependency.package = package if package
   target.package_product_dependencies << dependency
   link = project.new(Xcodeproj::Project::Object::PBXBuildFile)
   link.product_ref = dependency
   target.frameworks_build_phase.files << link
 end
 link_package_product(p, t, 'DaymailAlertSupport')
+sparkle = p.new(Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
+sparkle.repositoryURL = 'https://github.com/sparkle-project/Sparkle'
+sparkle.requirement = { 'kind' => 'exactVersion', 'version' => '2.11.0' }
+p.root_object.package_references << sparkle
+link_package_product(p, t, 'Sparkle', sparkle)
 service = p.new_target(:application, 'DaymailMailService', :osx, '26.0')
+icon = p.main_group.new_file('docs/marketing/product-page/brand/Daymail.icns')
+[t, service].each { |target| target.resources_build_phase.add_file_reference(icon) }
 service_group = p.main_group.new_group('Mail Service', 'Sources/DaymailMailService')
 Dir['Sources/DaymailMailService/*.swift'].sort.each { |path| service.add_file_references([service_group.new_file(File.basename(path))]) }
 # Both processes host the same protected, single-message reader.
@@ -44,8 +52,8 @@ browser.shell_script = '"$SRCROOT/scripts/package-unsubscribe-browser.sh" "$TARG
 t.build_configurations.each do |c|
   c.build_settings.merge!({'INFOPLIST_FILE'=>'Daymail-Info.plist','GENERATE_INFOPLIST_FILE'=>'NO',
     'PRODUCT_BUNDLE_IDENTIFIER'=>'local.daymail.client','SWIFT_VERSION'=>'6.0','CODE_SIGN_IDENTITY'=>'-',
-    'MARKETING_VERSION'=>'0.9.0','CURRENT_PROJECT_VERSION'=>'15','ENABLE_HARDENED_RUNTIME'=>'YES',
-    'CODE_SIGN_ENTITLEMENTS'=>'Daymail.entitlements',
+    'MARKETING_VERSION'=>'0.10.0','CURRENT_PROJECT_VERSION'=>'15','ENABLE_HARDENED_RUNTIME'=>'YES',
+    'CODE_SIGN_ENTITLEMENTS'=>'Daymail-AdHoc.entitlements',
     'LD_RUNPATH_SEARCH_PATHS'=>'$(inherited) @executable_path/../Frameworks'})
   c.build_settings['CODE_SIGN_INJECT_BASE_ENTITLEMENTS'] = 'NO' if c.name == 'Release'
 end
@@ -81,6 +89,7 @@ link_bridge = p.new(Xcodeproj::Project::Object::PBXBuildFile)
 link_bridge.product_ref = render_bridge
 render.frameworks_build_phase.files << link_bridge
 link_package_product(p, render, 'DaymailAlertSupport')
+link_package_product(p, render, 'Sparkle', sparkle)
 render.build_configurations.each do |config|
   config.build_settings.merge!({
     'GENERATE_INFOPLIST_FILE' => 'YES',

@@ -52,7 +52,8 @@
         "Port Original, Reader and Plain Text to phone and tablet. Remember the last visual style, reflow newsletters in Reader, retain readable tables and fall back to text if formatting fails. Verify embedded images offline and zero remote requests until Show Images for that message. Exercise linked images, flagged-link confirmation and an editable email draft in the source account. Check rotation and split-screen resizing on a tablet. The message should fill the space between the page margins as the details sidebar appears or disappears.",
         "Carry separate summaryBasePrompt and replyBasePrompt values with each account, treating missing or empty values as default behavior. Limit each prompt to 4,000 characters, privacy-filter context for hybrid processing, and keep suggested replies behind preview, explicit insertion and explicit send. Account context must not change triage revisions or leak into another account’s generation.",
         "Preserve the single-click unsubscribe authorization, account-bound sending identity, transactionally saved local rule and distinction between requested and confirmed. Keep sensitive URLs and form values on device. Support a manual handoff and recover an interrupted submission without a duplicate send.",
-        "Carry the selected message into a newest-first conversation view. Offer a numbered picker on small screens with the newest email at position 1 and an accessible direction, sender, timestamp and position for each turn. Apply mailbox filters before grouping, preserve unread flags and count distinct messages within each account and held-mail partition.",
+        "Carry the selected message into a newest-first conversation view. Offer a numbered picker on small screens with the newest email at position 1 and an accessible direction, sender, timestamp and position for each turn. Apply mailbox filters before grouping and count distinct messages within each account and held-mail partition.",
+        "Mark only the selected email as read when its body appears in the full reader. Check that the unread count drops and the email stays visible. Test notification previews, cancelled loads, manual Mark as Unread, offline restart, older downloads and a later change from another device.",
         "Test quote folding on a phone with an email containing a nested reply and one with inline answers. Scroll between cards, reveal the quoted history on one reply, and verify that the other cards keep their own state. The oldest message should be readable in full.",
         "For mobile sync, check that automatic imports and brief manual refreshes leave the footer still. Give a longer manual refresh visible feedback, keep errors accessible with one tap and retain any pages of messages the user already loaded.",
         "Exercise scrolling and message selection while a large inbox imports. Verify stable pages across tied timestamps and multiple physical copies, and switch between long replies while quoted text is being prepared. Preserve account, safety and sender-hold boundaries at every page size.",
@@ -88,11 +89,13 @@
         "After the owner grants Automation access, link a Mail-enabled account. Compare the inbox, nested folders, locally available attachments, read flags, an explicitly chosen move and undo in both apps. Validate a send to an owned address, the selected From address, and one Sent copy. Check recovery after Mail is offline or authorization is revoked. Record provider quirks without logging private mail.",
         "Version 0.4.1 adds per-account inbox timestamps and import counts for checking a running installation. For provider delivery latency, use a known incoming message and compare its appearance in Apple Mail and Daymail during a large archive import.",
         "With an owned test mailbox, send a native Apple Mail reply using an alias and edited recipients, then confirm that the synchronized Sent copy carries the expected reply headers and appears once in the numbered conversation.",
-        "Include replies with zero attachments, an edited attachment list and a multiline quotation. Check that internal text edits are detected and that Mail’s trailing spaces or line breaks allow the prepared reply to proceed."
+        "Include replies with zero attachments, an edited attachment list and a multiline quotation. Check that internal text edits are detected and that Mail’s trailing spaces or line breaks allow the prepared reply to proceed.",
+        "Compare empty and populated folders, including Junk and Sent, when Apple Mail can list a folder but rejects lookup by name. Confirm that a changed header recovers during sync, a message removed during download waits for the next complete inventory and revoked access remains visible."
       ],
       "files": [
         "Packages/MailTransportKit/Sources/MailTransportKit/AppleMailTransport.swift",
-        "Tests/DaymailBridgeTests/AppleMailConnectionTests.swift"
+        "Tests/DaymailBridgeTests/AppleMailConnectionTests.swift",
+        "Packages/MailTransportKit/Tests/AppleMailAutomation/AppleMail.test.js"
       ]
     },
     {
@@ -100,11 +103,13 @@
       "status": "Future",
       "title": "Expand checks for impersonated organizations",
       "body": [
-        "Daymail 0.3.0 recognizes Hermes Germany claims and explicit display-name domain conflicts across senders. Daymail 0.4.2 adds Spotify billing impersonation checks. Before expanding to another organization, document its published domains and test legitimate regional and partner mail, quoted notices, look-alike domains and unrelated names against bilingual synthetic fixtures. A brand mention or country suffix alone must leave the sender check neutral. Reserve Obvious Scam for corroborated cases."
+        "Daymail 0.3.0 recognizes Hermes Germany claims and explicit display-name domain conflicts across senders. Daymail 0.4.2 adds Spotify billing impersonation checks. Before expanding to another organization, document its published domains and test legitimate regional and partner mail, quoted notices, look-alike domains and unrelated names against bilingual synthetic fixtures. A brand mention or country suffix alone must leave the sender check neutral. Reserve Obvious Scam for corroborated cases.",
+        "The cross-brand reward survey check covers English and German offers with a numeric mailbox or dummy footer controls. Extend coverage to additional languages and multiword brand names with independent examples of genuine partners and regional senders. Verify that working links, ordinary surveys and forwarded messages stay clear of this warning, and repeat the cached upgrade tests on mobile."
       ],
       "files": [
         "Packages/MailIntelligence/Sources/MailIntelligence/SenderRiskPolicy.swift",
-        "Packages/MailIntelligence/Tests/MailIntelligenceTests/SenderRiskPolicyTests.swift"
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/SenderRiskPolicyTests.swift",
+        "Tests/DaymailBridgeTests/RiskTriageTests.swift"
       ]
     },
     {
@@ -216,18 +221,21 @@
     },
     {
       "id": "REL-013",
-      "status": "Public preview available",
+      "status": "Local updater verified · Public rollout pending",
       "title": "Verify installation on a clean Mac and the transition to signed releases",
       "body": [
         "Follow the website download button without a GitHub login and confirm that it reaches the verified GitHub asset. On a clean Apple silicon Mac running macOS 26 or later, check the preview label and first-open warning. Verify that a fresh installation shows Welcome with no accounts, model or credentials preinstalled. Exercise Apple Mail import, cancellation, manual IMAP setup, skipping the guide and reopening it after relaunch.",
         "Verify the optional preference-page flow with a separately installed Chrome. Once Apple signing is configured, check that the same website URL resolves to the new checksum, the release identifies the signed build, and Gatekeeper accepts it on a clean Mac.",
         "On a clean release Mac, run the browser check before and after installing Chrome. Confirm the result distinguishes a working manual browser from Codex automation. Copy the repair prompt, check it for private data and repeat the check after repair. Use a synthetic mailbox to exercise email and one-click unsubscribe when the browser is unavailable.",
         "The public 0.8.0 build 5 disk image downloaded from GitHub without a login, matched its published SHA-256 checksum and passed strict signature checks for the app and mail service. An earlier local preview launched with an empty temporary library, showed Welcome and passed the packaged browser tests using the installed Chrome. The website download button and clean-Mac installation checks remain open.",
-        "The public 0.9.0 build 7 DMG downloaded without authentication, matched its published checksum, and contained the verified version and build in both bundles. The clean-Mac installation check is still open."
+        "The public 0.9.0 build 7 DMG downloaded without authentication, matched its published checksum, and contained the verified version and build in both bundles. The clean-Mac installation check is still open.",
+        "The update signing secret is configured in the daymail-release environment. Only main can deploy to it. Publish the first update-enabled release from the reviewed snapshot and verify the JLCD download and appcast.xml anonymously. On the next release, check the native prompt, install on quit, opt-out, manual restart and open-draft protection. Confirm the new version, existing mail and notification service after reopening. Repeat for the first notarized build and confirm a preview cannot replace it."
       ],
       "files": [
         "docs/distribution.md",
-        "scripts/package-dmg.sh"
+        "scripts/package-dmg.sh",
+        "scripts/release/test-appcast.sh",
+        ".github/workflows/daymail-dmg.yml"
       ]
     },
     {
@@ -237,10 +245,12 @@
       "body": [
         "Use synthetic IMAP and linked Apple Mail arrivals. Check a foreground banner, a closed window, and a fresh arrival after Quit with the main process gone. Confirm one alert per arrival, including after relaunch. Check that the service reports denied notifications, a disallowed background item and unavailable account access.",
         "Launch the signed main app with its ordinary data directory as well as a fixture mailbox. Check that it opens normally with saved notification preferences and that the fixture keeps separate settings.",
+        "With after-Quit checking enabled, quit and reopen through Spotlight. Repeat with the worker running from a separate build. Confirm that the app takes the library, the previous worker exits, the correct service handles notifications and the next Quit resumes checking. A second foreground copy must never take an open library.",
         "Click a real banner over another app in full screen. Confirm the preview stays in the current Space when focus returns to the underlying app. See in Daymail must open the exact email. Repeat on the installed ad-hoc preview and Developer ID build."
       ],
       "files": [
         "scripts/package-dmg.sh",
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
         "Tests/DaymailUITests/DaymailUITests.swift"
       ]
     },
@@ -249,7 +259,8 @@
       "status": "Implemented",
       "title": "Make account inboxes and filing rules easy to reach",
       "body": [
-        "Show per-account unread-today counts above a compact set of mailbox groups. Review recurring folder suggestions by account and inspect saved rule eligibility. Verify the store, mail bridge and minimum-size Mac workspace using fictional messages."
+        "Show per-account unread-today counts above a compact set of mailbox groups. Review recurring folder suggestions by account and inspect saved rule eligibility. Verify the store, mail bridge and minimum-size Mac workspace using fictional messages.",
+        "Check the last message before a new day at both inbox width limits. Loading its preview should leave the next heading in place. A long sender warning should expand the row."
       ],
       "files": [
         "Tests/DaymailRenderingTests/ScreenTests.swift",
@@ -268,6 +279,61 @@
         "Sources/Daymail/Reader.swift",
         "Sources/Daymail/SenderProfile.swift",
         "Sources/Daymail/PhonebookContextView.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "REL-017",
+      "status": "Implemented",
+      "title": "Inspect recent background work and reply failures",
+      "body": [
+        "Provide a local 48-hour log accessible from Settings. Retain sync and reply outcomes across restarts, expose background-worker failures and support copying the displayed events. Exercise expiry, recovery and privacy with synthetic mail."
+      ],
+      "files": [
+        "Sources/Daymail/Preferences.swift",
+        "Packages/MailStore/Tests/MailStoreTests/StoreTests.swift",
+        "Tests/DaymailBridgeTests/SyncSchedulingTests.swift",
+        "Tests/DaymailBridgeTests/AccountContextTests.swift"
+      ]
+    },
+    {
+      "id": "REL-018",
+      "status": "Local checks passed · Dot validation pending",
+      "title": "Validate approved assistant access and private alert controls",
+      "body": [
+        "The local reader, scoped proposal review and one-shot dry run are implemented under INT-01. Synthetic tests cover account boundaries, refusal of unapproved actions, replay and offline recovery. No real mailbox, Dot connection, schedule or delivery channel was activated.",
+        "With separate authorization, use a disposable synthetic grant in the intended Dot context. Verify one chosen brief, refusal of another reference, revocation and one delivery-disabled background check. Resume across an outage and show that a new Sent reply suppresses the old candidate.",
+        "Before any delivery, demonstrate single-source ownership or common authenticated receipts for Gmail and Daymail. Verify owner-only delivery, idempotency and a fixed content-free preview. A mobile client needs the same safeguards and must report missing coverage when its source is offline.",
+        "Local regression checks cover read-only approval during a suspended inbox check with native notifications enabled, replacing a grant during sync and distinguishing a pending assessment from mail outside the feed. Keep remote errors generic."
+      ],
+      "files": [
+        "scripts/assistant-access/README.md",
+        "Tests/AssistantAccessTests/test_poll.py",
+        "docs/contracts/daymail-dot-v1.json"
+      ]
+    },
+    {
+      "id": "REL-019",
+      "status": "Implemented",
+      "title": "Copy one email with enough context for another assistant",
+      "body": [
+        "With a different message open, copy an unread email and verify its full text, visible addresses, saved assessment and thread summaries on a private pasteboard. Check that the open message and flags stay unchanged. Repeat with an uncached body. Exclude hidden recipients, unrelated mail and attachment contents."
+      ],
+      "files": [
+        "Tests/DaymailBridgeTests/ConversationTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "REL-020",
+      "status": "Local implementation on macOS",
+      "title": "Check the two account profile wizards independently",
+      "body": [
+        "Verify scope, exact count previews, cancellation and single-use authorization with synthetic messages and mock transports. Save an edited guide, reopen the account and check the full text beside both manual prompts. Switch accounts, remove one field and verify that only mailbox changes affect classification revisions. Keep the same checks for a mobile port.",
+        "Before wider rollout, assess false matches, language coverage and guide quality on larger consented test sets. Live provider evaluation and any additional sharing options remain separate work."
+      ],
+      "files": [
+        "Tests/DaymailBridgeTests/AccountProfileTests.swift",
         "Tests/DaymailRenderingTests/ScreenTests.swift"
       ]
     }

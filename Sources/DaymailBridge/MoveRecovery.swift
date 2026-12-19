@@ -167,7 +167,7 @@ extension MailClient {
         try await verifyMove(intent)
       } catch {
         setSyncIssue("Move verification is pending. " + error.localizedDescription,
-                     account: account, operation: "move/" + intent.eventID)
+                     account: account, operation: "move/" + intent.eventID, cause: error)
       }
     }
   }

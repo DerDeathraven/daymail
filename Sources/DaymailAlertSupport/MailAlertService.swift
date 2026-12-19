@@ -78,6 +78,16 @@ public final class AlertStoreLease: Sendable {
         try acquire(directory: directory, name: ".mail-owner.lock", blocking: false)
     }
 
+    /// Hold from before requesting handoff until the foreground app exits. This
+    /// signals priority across installations, but never grants database access.
+    public static func claimForeground(in directory: URL) throws -> AlertStoreLease? {
+        try acquire(directory: directory, name: ".mail-foreground.lock", blocking: false)
+    }
+
+    public static func foregroundRequested(in directory: URL) throws -> Bool {
+        try claimForeground(in: directory) == nil
+    }
+
     fileprivate static func acquire(directory: URL, name: String, blocking: Bool) throws -> AlertStoreLease? {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])

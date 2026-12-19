@@ -1,4 +1,5 @@
 import Foundation
+import MailIntelligence
 import MailStore
 import MailTransportKit
 
@@ -34,6 +35,13 @@ extension MailClient {
 
   func storeAccount(_ settings: AccountSettings) async throws {
     var settings = settings
+    for kind in [MailPatternKind.mailbox, .writing] {
+      let text = settings[profile: kind]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      guard text.count <= AccountSettings.basePromptLimit else {
+        throw StoreError("Each account profile can contain up to \(AccountSettings.basePromptLimit) characters.")
+      }
+      settings[profile: kind] = text.isEmpty ? nil : text
+    }
     for prompt in [settings.summaryBasePrompt, settings.replyBasePrompt].compactMap({ $0 }) {
       guard prompt.count <= AccountSettings.basePromptLimit else {
         throw StoreError("Each base prompt can contain up to \(AccountSettings.basePromptLimit) characters.")
@@ -44,8 +52,19 @@ extension MailClient {
     if settings.summaryBasePrompt == "" { settings.summaryBasePrompt = nil }
     if settings.replyBasePrompt == "" { settings.replyBasePrompt = nil }
     let account = AccountMailbox(settings: settings, folders: accounts[settings.id]?.folders ?? [])
+    if let previous = accounts[settings.id]?.settings, dotGrants[settings.id] != nil {
+      if previous.address != settings.address || previous.imapHost != settings.imapHost ||
+        previous.imapPort != settings.imapPort || previous.username != settings.username ||
+        previous.appleMailAccountID != settings.appleMailAccountID {
+        try await revokeDotAccess(accountID: settings.id)
+      } else {
+        dotChecks[settings.id] = nil
+        if dotSession?.grant.account.uuidString == settings.id { cancelDotSession() }
+      }
+    }
     try await repository.put(account, bucket: "account", key: account.id)
-    let summaryPromptChanged = accounts[settings.id]?.settings.summaryBasePrompt != settings.summaryBasePrompt
+    let summaryPromptChanged = accounts[settings.id]?.settings.summaryBasePrompt != settings.summaryBasePrompt ||
+      accounts[settings.id]?.settings[profile: .mailbox] != settings[profile: .mailbox]
     if summaryPromptChanged {
       state.mailSummaryRevision &+= 1
       if state.selected?.accountID == settings.id { state.summary = "" }

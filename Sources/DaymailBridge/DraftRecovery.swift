@@ -57,5 +57,6 @@ extension MailClient {
       JournalChange(removing: "draft-append", key: draft.id),
     ])
     draftCopies[draft.id] = copy
+    diagnose("Server draft saved", recovering ? "Recovery" : "Upload", account: draft.accountID, item: draft.id)
   }
 }

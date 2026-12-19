@@ -13,7 +13,8 @@
         "Each pass can check every inbox and up to two other folders per account. Automatic checks give each secondary folder 90 seconds between checks unless it has more headers to import or a Sent refresh is due. Get Mail also bypasses this interval. Removing the last account stops scheduled mail checks.",
         "Persist account, mailbox, UIDVALIDITY and UID together. UIDVALIDITY changes invalidate cached locations. Normal sync downloads new mail first and fills the offline cache for the inbox and the most recent 90 days elsewhere. The archive worker can fetch older bodies from eligible folders when the Mac has capacity. A saved per-folder starting UID distinguishes existing mail from arrivals. A phone port must handle different background execution limits.",
         "Settings can map provider-specific Sent and Drafts folders. Authentication results are ignored by default. An optional receiving-service identifier accepts provider results only where you have established that the provider removes forged headers for that identifier.",
-        "For a large folder, Daymail prepares the next header and flag batches off the UI thread. Reconciliation still uses the complete inventory, including UID validity and deletions."
+        "For a large folder, Daymail prepares the next header and flag batches off the UI thread. Reconciliation still uses the complete inventory, including UID validity and deletions.",
+        "If a linked message disappears between the folder check and its download, Daymail checks that message again. A confirmed absence waits for the next complete inventory. A persistent access error still appears in Mail Sync."
       ],
       "files": [
         "Packages/MailTransportKit/Sources/MailTransportKit/IMAPSMTPTransport.swift",
@@ -28,7 +29,8 @@
       "title": "Read, search and navigate",
       "body": [
         "The Mac opens All Inboxes. Each account opens its own inbox, and its chevron opens folders. Needs Attention stays visible. More Mailboxes, Smart Tags and Tools remember their expansion state. The sidebar also exposes all inboxes, individual folders, flagged mail, the review queue, drafts, outbox, search and chat. SQLite FTS5 indexes hydrated body text and cached sender and subject. Search accepts from:, after: and before: filters.",
-        "Messages open without changing their read flag. Untrusted HTML has a text representation and attachments open in Quick Look. Archive-wide content coverage grows as bodies download.",
+        "When the full reader displays the selected message, Daymail marks that email as read. Other messages in the conversation keep their flags. Mark as Unread lasts through refreshes while the email stays open. If the account is offline, Daymail saves the change locally and retries during sync.",
+        "Untrusted HTML has a text representation and attachments open in Quick Look. Archive-wide content coverage grows as bodies download.",
         "A server search extends local results across selected mailboxes. Daymail combines locally indexed matches with the provider’s results, keeps the selected order, and reports when matching headers still need to be fetched. Choose All risks and Load More Messages to fetch the next batch.",
         "HTML messages open in Original on first use. Original preserves the sender’s design. Reader uses Daymail’s typography and reflows newsletter columns. Daymail remembers the last visual style across launches. Plain Text and the fallback for an unreadable HTML body apply only to the current message. Original, Reader and Plain Text use the width of the reading pane as the window grows or shrinks. Original honors fixed widths in the sender’s layout.",
         "Embedded images come from the message and work offline. Show Images allows the open message to fetch remote images in either visual style. Web links open in the default browser. Suspicious, suspected spam and scam messages show the destination for confirmation. Email-address links open an editable draft using the source account.",
@@ -39,15 +41,22 @@
         "Inbox, folders, searches and triage lists show one row per conversation and open its newest matching message. The count includes linked sent and received messages across the account. Filter matches are grouped before pagination. Held messages form a separate history. Drafts and Outbox keep their individual entries.",
         "The reader shows the newest email first, with older emails below it. The numbered conversation list follows the same order, including when expanded. Each entry gives the sender and a short recap of that email. Click a number to jump to it, or open Details in a narrow window. Message 1 is the newest. Blue outgoing arrows mark Sent and purple incoming arrows mark Received. Sender, time, direction and position are available with the keyboard and VoiceOver. Reply, attachments and safety details belong to the individual message.",
         "When an earlier email has its own card, the reader folds recognizable quoted reply history in Plain Text, Original and Reader. Answers between quoted passages stay visible when the reader can distinguish them. Show quoted history and Hide quoted history apply to the individual reply. Standalone messages, the oldest card and messages consisting entirely of quoted material open in full.",
-        "Click a mail notification to read that email in a small floating window over the active Space, including another app in full screen. It shows the sender, date, subject, current threat rating and protected message body. Closing the preview preserves the inbox selection and unread flag. See in Daymail opens the full conversation at that email. A mobile preview should preserve the same message identity, display protections and read-state behavior.",
+        "Click a mail notification to read that email in a small floating window over the active Space, including another app in full screen. It shows the sender, date, subject, current threat rating and protected message body. The preview preserves the inbox selection and unread flag. See in Daymail opens the full conversation and marks the chosen email as read. A mobile preview should preserve the same message identity, display protections and read-state behavior.",
         "Newest First reads matching rows until it has enough distinct conversations for the page. A changed mailbox page updates the list once. An unchanged page leaves it in place. Long plain-text replies show their opening text while Daymail prepares the folded view.",
         "Selecting a mailbox row immediately shows its subject and sender. While the body loads, the reader shows the cached opening lines or the sender warning. Once ready, the message and its attachments can be read while Daymail prepares the conversation and newsletter actions. Formatted messages show a short text preview until the first layout is ready. Image-only messages and messages with folded quotes show a loading indicator during that interval.",
         "Unread today counts distinct visible inbox messages by account using the same local calendar day as the Today heading. Click a count to clear search and risk filters and open its matching conversations. Click the account name for its full inbox. The toggle above the list combines with search and risk. Sync, flag changes and the next local day refresh the counts. Incomplete header imports show their remaining count.",
-        "The mailbox and Daymail reader use one larger default text size. A narrow inbox gives space back to the reader. A mobile client must filter before choosing each conversation’s representative, keep warning domains legible and preserve the unread flag on open."
+        "The mailbox and Daymail reader use one larger default text size. A narrow inbox gives space back to the reader. Each conversation reserves a line for its preview while the message loads. A sender warning can wrap across several lines. On Mac and mobile, filter before choosing each conversation’s representative, keep warning domains legible and keep the open email visible when it leaves Unread today.",
+        "Right-click a mailbox row, a numbered Conversation entry or a message header in a thread and choose Copy as AI Context. The same command appears in Message Actions. The Markdown includes the subject, sender, visible recipients, reply address, date, account, folder and flags. Daymail copies the full plain text including quoted history and lists each attachment’s name, type and size. Daymail notes include the safety assessment, suggested folder and saved email and conversation summaries when available.",
+        "The timeline marks the chosen email and lists sent and received messages newest first. Other entries use saved summaries or labeled previews when available. Daymail can download the chosen email if needed. Copying preserves the open message and unread flags. The clipboard text is unredacted. Review it before pasting it into another app."
       ],
       "files": [
         "Sources/Daymail/Workspace.swift",
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/Desk.swift",
         "Sources/DaymailBridge/Reading.swift",
+        "Sources/DaymailBridge/Actions.swift",
+        "Tests/DaymailBridgeTests/AppleMailConnectionTests.swift",
+        "Sources/DaymailBridge/AIContext.swift",
         "Packages/MailStore/Sources/MailStore/MessageStore.swift",
         "Sources/Daymail/MailHTMLPresentation.swift",
         "Tests/DaymailRenderingTests/MailHTMLTests.swift",
@@ -91,7 +100,9 @@
         "For English and German mail, the triage prompt asks what the author wants the recipient to do. Changes to a payee, requests for credentials or access, and an instruction to install software warrant scrutiny even when authentication passes. The explanation should identify the request, cite visible evidence and say what still needs independent verification. Absent checks and unreadable content count as missing evidence. Routine marketing can be spam without evidence of fraud.",
         "For a mobile port, preserve the version 1 result and its risk values ordinary, spam, suspicious, scam and unknown. Store the displayed risk band separately. Safe requires a complete ordinary assessment, a cached body, no unresolved triage question and no retry pending. Spam and suspicious share the amber band. Scam uses red. Incomplete or unknown mail without positive evidence has no band. Keep accessible text and symbols alongside each color.",
         "A completed local assessment of ordinary mail can be Safe when the only hold concerns automatic filing. The message must have known, non-urgent importance, no required action, a recognized category, a complete body and no conflicting security evidence. A review reason about the content, a retry, or an owner decision to keep the message in Review takes precedence. Use this same distinction for cached and newly received mail on other platforms. An authored notice about a failed payment paired with a request to resolve it requires a decision when the model rates it non-actionable. The check excludes quoted history and hypothetical payment failures.",
-        "Both account base prompts supply bounded business context to local triage and, after deterministic privacy filtering, optional cloud triage. Routine product support such as a PDF upload-limit request is not fraud merely because it uses unfamiliar terminology. Context cannot prove identity or completed actions and cannot override sender, link, authentication, credential or payment warnings. Receipt verification uses only message evidence. Mobile ports must preserve these boundaries."
+        "Both account base prompts supply bounded business context to local triage and, after deterministic privacy filtering, optional cloud triage. Routine product support such as a PDF upload-limit request is not fraud merely because it uses unfamiliar terminology. Context cannot prove identity or completed actions and cannot override sender, link, authentication, credential or payment warnings. Receipt verification uses only message evidence. Mobile ports must preserve these boundaries.",
+        "Daymail compares a loyalty-club name or a repeated brand in a reward survey with the registrable From domain. A mismatch combined with a long, mostly numeric mailbox name or placeholder footer controls warrants Suspicious. A direct invitation to take the survey for a reward with only unrelated web destinations warrants Obvious Scam. Mobile clients should extract the same evidence from bounded HTML without fetching links and check cached bodies before restoring Safe or Smart Tags.",
+        "An active Mailbox context supplies uncertain background for local classification. Familiar topics such as a request to increase a file upload limit can explain why someone wrote. The model still checks the current message for fraud, urgency and filing eligibility. The guide for writing replies has no role here. Sender checks, thread membership, owner decisions and filing gates remain unchanged."
       ],
       "files": [
         "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
@@ -100,7 +111,10 @@
         "Packages/MailIntelligence/Tests/MailIntelligenceTests/AttachmentTests.swift",
         "Packages/MailIntelligence/Sources/MailIntelligence/SenderRiskPolicy.swift",
         "Packages/MailIntelligence/Tests/MailIntelligenceTests/SenderRiskPolicyTests.swift",
-        "Sources/DaymailBridge/RiskTriage.swift"
+        "Sources/DaymailBridge/RiskTriage.swift",
+        "Packages/MailTransportKit/Sources/MailTransportKit/SecurityEvidence.swift",
+        "Tests/DaymailBridgeTests/RiskTriageTests.swift",
+        "Sources/DaymailBridge/AnalysisQueue.swift"
       ]
     },
     {
@@ -112,14 +126,17 @@
         "The local and cloud models use the same fraud assessment criteria. The local redaction prompt preserves the type of request and who made it while omitting sensitive values. It distinguishes a request to reveal a code from a warning to keep the code private. A list of redacted domains cannot establish which domain belongs to the sender or a link. Mobile clients should preserve that uncertainty when preparing evidence and applying the result.",
         "API-key requests use the Responses API on the standard service tier with no tools and store=false. The app persists exact request JSON for inspection and a monthly usage ledger. The default limit is USD 10 for this app. An ambiguous API failure keeps the reservation. Removing receipts preserves budget accounting. Public domains and remaining context can still reveal identity.",
         "An explicit newsletter unsubscribe click separately authorizes a website workflow on any account. Daymail uses the owner’s Codex CLI sign-in and sends only bounded, locally classified browser control types and identifiers. Its usage belongs to that sign-in. Account triage and mailbox questions continue to use their configured mode.",
-        "Codex uses the Mac owner’s ChatGPT CLI login and its allowance. Daymail records the sanitized input it supplied to the CLI. API-key receipts record the API request body, and only API-key requests reserve dollars in the spending ledger. When source accounts select different providers, the question stays local. Daymail checks account permission again before dispatch."
+        "Codex uses the Mac owner’s ChatGPT CLI login and its allowance. Daymail records the sanitized input it supplied to the CLI. API-key receipts record the API request body, and only API-key requests reserve dollars in the spending ledger. When source accounts select different providers, the question stays local. Daymail checks account permission again before dispatch.",
+        "Account profile analysis has its own one-run consent. The configured OpenAI API or Codex CLI can synthesize only the repeated pattern counts shown in the wizard. API limits and CLI isolation still apply. The receipt records the provider and attempt without storing counts, instructions or results. Local only keeps the counts on this device. A failure stops the run. A saved profile keeps tasks that use it local, regardless of which provider wrote it."
       ],
       "files": [
         "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift",
         "Packages/MailIntelligence/Sources/MailIntelligence/Cloud.swift",
         "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
         "Packages/MailIntelligence/Tests/MailIntelligenceTests/IntelligenceTests.swift",
-        "Packages/MailIntelligence/Sources/MailIntelligence/CodexCLI.swift"
+        "Packages/MailIntelligence/Sources/MailIntelligence/CodexCLI.swift",
+        "Sources/DaymailBridge/AccountProfiles.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/ProfileSynthesis.swift"
       ]
     },
     {
@@ -141,10 +158,14 @@
         "Hiding the panel preserves the conversation during the compose session. Closing the draft or switching the From account clears it. Only the email is saved with the draft. The privacy audit records the filtered payload when the selected provider processes an authorized external request. The assistant shows generation notices separately, retains earlier suggestions if a refinement fails, and requires the original message’s account for generation. A mobile implementation must preserve these rules and keep delivery a separate explicit action.",
         "Owner context is separate from untrusted message evidence. It guides interpretation and writing but cannot establish sender trust, authorize actions, alter the output schema or supply message citations. Both prompts also supply business background to spam and scam assessment for that account. Triage ignores their summary/reply writing directives. Mailbox chat remains independent of account prompts.",
         "API-key summaries and replies retain local-first processing, consent checks, spending limits and citation validation. Account context passes through deterministic privacy filtering before cloud transport, which may remove project names and details; it is never appended raw to cloud instructions. Mobile clients must preserve optional-field migration, separate per-account prompts, account isolation, bounded context, cloud filtering and explicit preview/insert/send actions.",
-        "In Local + Codex CLI mode every requested reply and revision goes through the on-device anonymizer before Codex writes the preview. It covers the source messages, owner reply guidance, draft text, refinement instructions and prior turns. Participant aliases and numbered citations are scoped to that request. Sender and link domains stay local for replies. If redaction or Codex fails, the current draft and earlier suggestions remain available. A mobile client offering this capability needs its own supported transport, local anonymization, account consent, citation checks and an explicit send action.",
+        "In Local + Codex CLI mode without an active account profile, every requested reply and revision goes through the on-device anonymizer before Codex writes the preview. It covers the source messages, owner reply guidance, draft text, refinement instructions and prior turns. Participant aliases and numbered citations are scoped to that request. Sender and link domains stay local for replies. If redaction or Codex fails, the current draft and earlier suggestions remain available. A mobile client offering this capability needs its own supported transport, local anonymization, account consent, citation checks and an explicit send action.",
         "For Codex replies, the local model returns one short phrase per named input. Daymail matches each phrase to its source and checks the owner’s writing guidance, draft and edits. When older mail or notes fail the privacy check, a verified target and writing inputs can go directly to Codex. Otherwise Daymail can try the selected email once more locally. A target-only preview discloses the omission and can cite only that email. On a revision, Daymail can reuse verified excerpts and guidance from a suggestion prepared before any draft text was supplied. A change to the source records, evidence or guidance requires fresh anonymization. New writing inputs always receive their own privacy check.",
         "Codex can use common English and German hiring terms from a locally anonymized email excerpt. This helps the reply address an application, a position or a question about cost. Names, contact details and monetary amounts still go through the privacy filter.",
-        "Reply generation includes compact, self-contained writing-style instructions adapted from the write-like-me skill. Current owner preferences and audience take priority. Use the draft as an editing baseline and infer personal style only from clearly owner-authored or explicitly chosen references already supplied; incoming mail, quotes, signatures and assistant proposals do not establish the owner’s voice. Match supported layout, sentence length, directness and detail, retain nuance, and remove formulaic filler or needless structure. Style examples cannot supply old facts or commitments. With no suitable examples, use plain natural wording without claiming a personal style match or access to retrieval tools. The same reply instructions apply locally and to an authorized external reply. Mobile ports must preserve provenance, explicit-owner overrides and the existing safety, citation and JSON boundaries."
+        "Reply generation includes compact, self-contained writing-style instructions adapted from the write-like-me skill. Current owner preferences and audience take priority. Use the draft as an editing baseline and infer personal style only from clearly owner-authored or explicitly chosen references already supplied; incoming mail, quotes, signatures and assistant proposals do not establish the owner’s voice. Match supported layout, sentence length, directness and detail, retain nuance, and remove formulaic filler or needless structure. Style examples cannot supply old facts or commitments. With no suitable examples, use plain natural wording without claiming a personal style match or access to retrieval tools. The same reply instructions apply locally and to an authorized external reply. Mobile ports must preserve provenance, explicit-owner overrides and the existing safety, citation and JSON boundaries.",
+        "In Settings → General → Edit → AI context for this account, choose Analyze Mailbox for incoming mail or Build Writing Style Guide for Sent mail. Pick the last one, three, five or ten years. Each scan reads up to 20,000 matching local records in reverse indexing order, 64 at a time, using the start of each cached plain text body. The wizard reports coverage, missing bodies, exclusions, duplicates and shortened text. It never fetches mail or attachments.",
+        "Writing analysis requires the Sent role and a matching primary address or verified alias from that linked Apple Mail account. IMAP uses the primary address. Common quotations, forwards, signatures and duplicate templates are filtered heuristically. English and German have separate style counts where supported. Other languages share a group. The fixed vocabulary can miss specialist topics and unusual writing patterns.",
+        "Review the provider, redacted counts and estimated usage. After confirmation, review an editable proposal. The writing guide includes three synthetic examples beside their briefs. Edits leave these original examples unchanged. Use in Account Settings stages one profile. Save Account activates it and preserves both manual prompts. Reopen the account to read, edit, rerun or remove either full profile. Cancel discards unsaved work.",
+        "The local model uses mailbox context for thread interpretation in on-demand summaries, classification and suggested replies. The writing guide influences only replies and revisions. Background recaps and mailbox questions keep their existing inputs. Mobile clients must preserve separate account and task scope, full editable fields, explicit activation and local use of saved profiles."
       ],
       "files": [
         "Sources/DaymailBridge/Reading.swift",
@@ -158,7 +179,10 @@
         "Sources/Daymail/ComposeEditor.swift",
         "Tests/DaymailRenderingTests/ScreenTests.swift",
         "Packages/MailIntelligence/Tests/MailIntelligenceTests/ReplyStyleTests.swift",
-        "Sources/Daymail/Reader.swift"
+        "Sources/Daymail/Reader.swift",
+        "Packages/MailStore/Sources/MailStore/ProfileScan.swift",
+        "Sources/DaymailBridge/AccountProfiles.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/ProfilePatterns.swift"
       ]
     },
     {
@@ -192,8 +216,10 @@
         "Archive triage needs the local model. New arrivals and explicitly requested retries take priority between older messages. The worker checks up to six older messages, then waits 30 seconds. It samples system-wide CPU use over 500 milliseconds, requires at least 40% idle capacity, normal memory pressure and nominal or fair thermal status, and pauses in Low Power Mode. It checks again after fetching an uncached body. Settings → Intelligence shows the current state.",
         "The archive includes eligible folders across accounts at any age. Sent, drafts, outbox, trash and spam roles are excluded. A message that cannot be fetched or assessed gets its own persistent retry time. Completing archive work updates local assessment and tags. Archive jobs never notify the user, execute filing rules or write server flags.",
         "Keep checking after Quit lets the Daymail Mail Service check incoming mail while the main app is closed, the Mac is awake and the user is signed in. Background-item approval, notification permission and account access are visible in Settings. Launch Daymail at login controls the main window separately.",
+        "When you reopen Daymail, the background worker hands the library back to the app. This also works when Spotlight opens a different installation. A second full app must still wait for the first to quit.",
         "Daymail reads notification preferences from its standard app settings at startup. The mail service reads the same preferences, and each test mailbox has its own settings.",
-        "On mobile, use the platform’s supported background scheduler. Preserve arrival identity, account boundaries, once-only delivery and the distinction between an alertable arrival and a historical import."
+        "On mobile, use the platform’s supported background scheduler. Preserve arrival identity, account boundaries, once-only delivery and the distinction between an alertable arrival and a historical import.",
+        "Settings → General → Open Diagnostic Log shows 48 hours of app and mail-service events, newest first. Use Errors only or copy the visible entries to investigate an inbox check, a reply suggestion, or a delivery. Short local IDs connect related events. The journal discards expired entries when opened for reading or written."
       ],
       "files": [
         "Sources/Daymail/Preferences.swift",
@@ -202,7 +228,11 @@
         "Sources/DaymailBridge/ArchiveCapacity.swift",
         "Packages/MailStore/Sources/MailStore/MessageStore.swift",
         "Tests/DaymailRenderingTests/ScreenTests.swift",
-        "Sources/DaymailMailService/DaymailMailService.swift"
+        "Sources/DaymailMailService/DaymailMailService.swift",
+        "Sources/Daymail/MailNotificationSettings.swift",
+        "Sources/DaymailAlertSupport/MailAlertService.swift",
+        "Packages/MailStore/Sources/MailStore/DiagnosticJournal.swift",
+        "Sources/DaymailBridge/Diagnostics.swift"
       ]
     },
     {
@@ -226,6 +256,7 @@
       "body": [
         "Choose Use Apple Mail Accounts, allow macOS Automation access and select the accounts and sending addresses to connect. Only opening the picker starts discovery. Daymail stores the selected Apple Mail account identifier and address. Existing sign-ins and provider credentials stay in Apple Mail, and each newly linked account starts in Local Only mode.",
         "Daymail polls Mail for folders, message envelopes, MIME content and flag changes. Reading, search, folder creation, flags, filing and undo use the selected Mail account. Some mail or attachments may be unavailable until Mail downloads them. Unsupported or incomplete data stays eligible for review. A linked account needs Mail enabled in Internet Accounts.",
+        "Daymail opens the exact folder listed by Apple Mail, including Junk and custom folders. If Mail cannot list message IDs for an empty folder, Daymail checks that the folder is empty before reconciling local copies. During sync, a changed message gets a fresh local identity only after verification.",
         "Get Mail also asks Apple Mail to fetch new messages for the selected linked accounts. Background checks request provider updates on startup and at intervals of at least five minutes while Daymail runs. Provider delivery is asynchronous. Daymail checks the local Mail inbox again after the refresh request and reports a provider-request error separately from a successful read of the inbox.",
         "Daymail saves editable drafts locally. On Send, it verifies the sender belongs to the selected enabled account and hands off to Apple Mail. Mail handles its outbox, provider delivery and Sent copy. An uncertain handoff stays in Daymail’s outbox for review. When the same account has an identified original, Daymail prepares a native Mail reply using that original and applies the edited recipients, subject, body and attachments. Mail assigns the outgoing Message-ID. Daymail reads the provider’s Sent copy to place it in the history.",
         "The adapter binds operations to an account, mailbox and stored message envelope. Before changing flags or moving a message, it checks the original Message-ID, sender, subject and received time. A reused Mail record number must not transfer a correction or authorize changes to a different message. Disconnecting removes Daymail’s local connection and cache; the Internet Account remains available to other apps.",
@@ -237,7 +268,9 @@
         "Packages/MailTransportKit/Sources/MailTransportKit/AppleMailTransport.swift",
         "Packages/MailTransportKit/Sources/MailTransportKit/Resources/AppleMail.js",
         "Tests/DaymailBridgeTests/AppleMailConnectionTests.swift",
-        "Daymail.entitlements"
+        "Daymail.entitlements",
+        "Sources/DaymailBridge/Synchronization.swift",
+        "Packages/MailTransportKit/Tests/AppleMailAutomation/AppleMail.test.js"
       ]
     },
     {
@@ -253,7 +286,8 @@
         "The analysis revision combines a policy prefix with the SHA-256 digest of the triage instructions, redaction instructions, receipt check and output schema. Encode the four named inputs as sorted-key UTF-8 JSON with unescaped slashes. The linked synthetic test vector defines the byte-compatible result for other clients. Store the fingerprint alongside the completed assessment. A missing fingerprint means the version is unknown.",
         "A revision change makes older assessments eligible for background triage, including prior results on messages that originally arrived as new mail. A transient failure leaves the last completed result and revision intact. Before writing, the archive worker checks that the message still has the same location, prior assessment, revision and pending state. Mobile clients should preserve those checks, account privacy settings and user corrections, and schedule archive work within the platform’s power and background limits.",
         "When either account prompt is nonempty, append -context- and SHA-256(base revision + newline + normalized context) to the base revision. Normalize each prompt by trimming whitespace/newlines and limiting it to 4,000 Swift Characters, label nonempty fields Summary background: and Reply background: followed by a newline, and join the fields with two newlines. Clearing both restores the base revision. Use the same context bytes for inference and fingerprinting. Account-indexed archive seeks select older results against each account’s current revision, including after restart. Reject inference results if context changes while generation is running. Keep the prior result, fingerprint and owner corrections until a successful replacement; ordinary background capacity limits still apply.",
-        "The reader compares a completed assessment with the matching account’s context revision, so a newly checked message displays Current rather than incorrectly awaiting reanalysis. A native regression test covers matching-account selection and a subsequent prompt edit."
+        "The reader compares a completed assessment with the matching account’s context revision, so a newly checked message displays Current rather than incorrectly awaiting reanalysis. A native regression test covers matching-account selection and a subsequent prompt edit.",
+        "With an active Mailbox context the account revision uses the base policy revision, the suffix -patterns- and the SHA-256 digest of the manual account revision followed by the pattern instructions and normalized mailbox text. Removing that field restores the manual revision. Changes to the writing guide never trigger archive work. Preserve the completed assessment and owner corrections until a successful replacement."
       ],
       "files": [
         "Packages/MailIntelligence/Sources/MailIntelligence/SmartTagPolicy.swift",
@@ -311,10 +345,13 @@
     },
     {
       "id": "OPS-02",
-      "status": "Public macOS preview · 0.8.0 build 5",
-      "title": "Download a macOS disk image",
+      "status": "Implemented on macOS · Update rollout pending",
+      "title": "Download and update Daymail for Mac",
       "body": [
         "The macOS release workflow packages the Apple silicon application and third-party notices for macOS 26 or later. Each release includes Daymail.dmg and a SHA-256 checksum. A preview is ad-hoc signed and has no Apple notarization. Its release title identifies it as a preview. macOS may block it on first open.",
+        "The JLCD download and Daymail Mail Service use the same mint envelope and sunrise as the app. People on older builds need to install an update-enabled copy in Applications once.",
+        "The packaged app checks daily and shows the version and build when a download is ready. Choose Review Update to restart sooner or quit Daymail to install it. Finish any open message first. Daymail → Check for Updates starts a manual check. Settings → General → Software updates controls scheduled checks and installation.",
+        "Checks use a signed Sparkle feed and a signed disk image. Mail and account details stay out of update requests. Development builds, isolated libraries and notification-only launches do not start the updater. The service stops during replacement and can resume when Daymail next opens.",
         "The public app uses an installed copy of Google Chrome for newsletter preference pages. Daymail opens a separate browser session for that operation. Email and one-click unsubscribe can run without Chrome.",
         "This installer is specific to macOS. Mobile distribution needs its own platform packaging, signing and permissions. Use only synthetic accounts and messages in public screenshots."
       ],
@@ -322,7 +359,11 @@
         "docs/distribution.md",
         "scripts/package-dmg.sh",
         "scripts/release-notices.py",
-        "scripts/marketing/README.md"
+        "scripts/marketing/README.md",
+        "Sources/Daymail/SoftwareUpdates.swift",
+        "Sources/Daymail/DaymailApp.swift",
+        "docs/marketing/product-page/brand/Daymail.icns",
+        "scripts/release/appcast.sh"
       ]
     },
     {
@@ -342,6 +383,24 @@
         "Sources/DaymailBridge/UnsubscribeBrowser.swift",
         "scripts/unsubscribe/worker.mjs",
         "Tests/DaymailBridgeTests/UnsubscribeReadinessTests.swift"
+      ]
+    },
+    {
+      "id": "INT-01",
+      "status": "Local implementation on macOS",
+      "title": "Grant assistant access to new mail by account",
+      "body": [
+        "Settings → Assistant Access explains what the client can see, how to connect using the local MCP adapter, and how to revoke access. Each account is off by default. The first inbox inventory sets a quiet baseline. With Daymail open, an approved local client can read fixed labels, short local summaries and request status for eligible new mail. A connected client could share these details outside the Mac.",
+        "A request can include an explicit deadline, a suggested next step and evidence of a linked Sent reply. Incomplete checks prevent alert decisions. The optional one-shot runner records dry runs only. Leave overlapping Gmail accounts read-only. No background task or external notification is installed.",
+        "A five-minute key can disclose one selected brief or allow one plain-text proposal. The owner chooses the audience and reviews the wording in Daymail. Saved proposals stay in Assistant Access settings on this Mac, outside provider draft sync and the outbox.",
+        "Synthetic tests exercise real local tool calls, replay and revocation. A mobile client must preserve separate grants, local provenance, mailbox isolation and explicit review even without a Mac.",
+        "You can allow read-only access during sync without selecting a message or changing notifications. The next inbox check sets the baseline. Settings explains why a brief or draft proposal is unavailable. These details stay on the device."
+      ],
+      "files": [
+        "Sources/Daymail/Preferences.swift",
+        "Sources/DaymailBridge/DotAccess.swift",
+        "scripts/assistant-access/README.md",
+        "docs/contracts/daymail-dot-v1.json"
       ]
     }
   ]

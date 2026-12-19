@@ -106,6 +106,7 @@ extension MailClient {
     }
     do {
       let summary: String
+      var localNote: LocalMailNote?
       let member: IndexedMessage?
       switch work {
       case .message(let job):
@@ -117,9 +118,15 @@ extension MailClient {
           try Task.checkCancellation()
           guard stillCurrent() else { return }
         }
-        let value = try await intelligence.prepareMailSummary(sources, basePrompt: settings.summaryBasePrompt,
+        let value = try await intelligence.prepareMailSummaryWithSource(sources, basePrompt: settings.summaryBasePrompt,
           settings: route, apiKey: apiKey(for: route), authorizeCloud: authorization([accountID], for: route, validWhen: stillCurrent))
-        summary = MailRecap.compact(value)
+        summary = MailRecap.compact(value.text)
+        if value.source == .local, let evidence = sources.first, !evidence.incomplete,
+           !ConversationQuoteText.isForward(subject: evidence.subject),
+           !job.message.isConversationSent, dotGrants[accountID] != nil {
+          localNote = LocalMailNote(summary: summary, authoredText: evidence.body, subject: evidence.subject,
+                                    revision: settings.analysisRevision)
+        }
       case .conversation(let job):
         member = job.messages.last
         if let single = job.singleMessageSummary {
@@ -132,7 +139,9 @@ extension MailClient {
       }
       try Task.checkCancellation()
       guard stillCurrent() else { return }
-      if try await repository.finishMailSummary(work, summary: summary),
+      let saved = try await repository.finishMailSummary(work, summary: summary, localNote: localNote)
+      if saved { diagnose("Mail summary saved", account: accountID, item: member?.id) }
+      if saved,
          stillCurrent(),
          state.selected == nil || state.selected?.conversationID == member?.readerConversationID {
         state.mailSummaryRevision &+= 1
@@ -141,6 +150,7 @@ extension MailClient {
     } catch is CancellationError {
       throw CancellationError()
     } catch {
+      diagnose("Mail summary", "Deferred for retry", account: accountID, error: error)
       guard stillCurrent() else { return }
       try await repository.deferMailSummary(work, until: Date().addingTimeInterval(15 * 60))
     }

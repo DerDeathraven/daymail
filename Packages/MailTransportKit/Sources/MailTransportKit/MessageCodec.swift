@@ -67,7 +67,7 @@ public enum MessageCodec {
     }
 
     /// Convert markup to readable text without instantiating a renderer or loading URLs.
-    static func plainText(from html: String) -> String {
+    public static func plainText(from html: String) -> String {
         html
             .replacingOccurrences(of: #"(?is)<(script|style|head)\b[^>]*>.*?</\1\s*>"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)</?(?:br|p|div|li|tr|h[1-6])\b[^>]*>"#, with: "\n", options: .regularExpression)

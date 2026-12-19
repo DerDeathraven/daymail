@@ -58,7 +58,13 @@ struct ScopeMarker: Codable, Sendable {
 @MainActor
 public final class MailClient: ObservableObject {
   @Published public var state = ClientState()
+  @Published public internal(set) var dotAccess = DotAccessState()
+  var dotGrants: [String: DotGrant] = [:]
+  var dotChecks: [String: [String: Date]] = [:]
+  var dotSession: DotSession?
+  var dotListener: DotListener?
   var environment = MailClientEnvironment()
+  nonisolated let diagnostics: DiagnosticJournal
   let directory: URL
   var repository: (any MailRepository)!
   var intelligence: IntelligenceEngine!
@@ -89,6 +95,8 @@ public final class MailClient: ObservableObject {
   var draftCopies = [String: DraftCopy]()
   var markers = [String: ScopeMarker]()
   var flagIntents: [String: FlagIntent] = [:]
+  var flagWrites: [String: Task<Void, Error>] = [:]
+  var flagChangesDuringRefresh: Set<String>?
   var flagCursor: [String: Int] = [:]
   var secondaryFolderCursor: [String: Int] = [:]
   var lastSecondaryFolderCheck: [String: ContinuousClock.Instant] = [:]
@@ -120,17 +128,27 @@ public final class MailClient: ObservableObject {
   var preferences = CloudPreferences()
   static let apiKeyID = UUID(uuidString: "4244E11D-B8C5-4A08-BF03-C697B7E33637")!
 
-  public init() {
-    directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appending(path: "Daymail", directoryHint: .isDirectory)
+  public convenience init() {
+    self.init(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appending(path: "Daymail", directoryHint: .isDirectory))
   }
-  public init(directory: URL) { self.directory = directory }
+  public init(directory: URL) {
+    self.directory = directory
+    diagnostics = DiagnosticJournal(directory: directory)
+  }
   func start() async throws {
     if let startupTask { return try await startupTask.value }
     guard !started else { return }
     let task = Task {
-      try await self.beforeOpeningStore?()
-      try await self.loadMailbox()
+      self.diagnose("Mailbox startup", "Started")
+      do {
+        try await self.beforeOpeningStore?()
+        try await self.loadMailbox()
+        self.diagnose("Mailbox startup", "Ready · accounts=\(self.accounts.count)")
+      } catch {
+        self.diagnose("Mailbox startup", error: error)
+        throw error
+      }
     }
     startupTask = task
     defer { startupTask = nil }
@@ -177,6 +195,7 @@ public final class MailClient: ObservableObject {
     roles =
       try await repository.values([String: [String: String]].self, bucket: "roles").first ?? [:]
     markers = try await repository.values([String: ScopeMarker].self, bucket: "sync").first ?? [:]
+    try await restoreDotGrants()
     state.analysisPromptVersion = AnalysisPromptVersion.current
     state.rules = try await repository.values(FilingRule.self, bucket: "rule")
     if isAlertWorker { return }
@@ -220,6 +239,14 @@ public final class MailClient: ObservableObject {
       return
     }
     if !started { try await start() }
+    do { try await performStarted(action) }
+    catch {
+      if !(error is CancellationError) { diagnose(action.diagnosticEvent, error: error) }
+      throw error
+    }
+  }
+
+  private func performStarted(_ action: ClientAction) async throws {
     switch action {
     case .start: break
     case .dismissWelcome:

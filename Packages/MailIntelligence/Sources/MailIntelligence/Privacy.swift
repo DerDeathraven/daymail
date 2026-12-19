@@ -22,6 +22,24 @@ public struct SanitizedCodexRequest: Sendable {
   }
 }
 
+// The digest has no public initializer. Its only source is the closed category counter.
+extension ProfileDigest {
+  func apiRequest(model: String) throws -> SanitizedAnalysisRequest {
+    let object: [String: Any] = [
+      "model": model, "service_tier": "default", "store": false, "tools": [], "instructions": instructions,
+      "input": input, "max_output_tokens": 1600, "reasoning": ["effort": "medium"],
+      "text": ["format": ["type": "json_schema", "name": "mail_profile", "strict": true, "schema": schema]],
+    ]
+    return .init(body: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+                 model: model, maxOutput: 1600)
+  }
+
+  func codexRequest() throws -> SanitizedCodexRequest {
+    .init(stdin: Data((instructions + "\n\nSupplied data (JSON):\n" + input).utf8),
+          schema: try JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys]))
+  }
+}
+
 /// Only PrivacyFilter can construct these validated fields. Each transport adds its own framing.
 struct SanitizedMailInput {
   fileprivate let task: AITask

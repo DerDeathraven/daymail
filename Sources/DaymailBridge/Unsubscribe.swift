@@ -112,7 +112,10 @@ extension MailClient {
           try await repository.remove(bucket: "unsubscribe-receipt", key: receiptKey(location))
         }
       }
-    } catch { state.status = "Daymail could not check a cached unsubscribe confirmation." }
+    } catch {
+      diagnose("Unsubscribe confirmation", error: error)
+      state.status = "Daymail could not check a cached unsubscribe confirmation."
+    }
   }
 
   func consumeUnsubscribeReceipt(_ message: RemoteMessage, id: String, location: MailLocation) async throws {
@@ -142,7 +145,10 @@ extension MailClient {
     let deferred = deferredUnsubscribeReceipts.removeValue(forKey: jobID) ?? []
     for id in deferred {
       do { try await inspectCachedUnsubscribeReceipt(id) }
-      catch { state.status = "Daymail could not check a cached unsubscribe confirmation." }
+      catch {
+        diagnose("Unsubscribe confirmation", item: jobID, error: error)
+        state.status = "Daymail could not check a cached unsubscribe confirmation."
+      }
     }
   }
 
@@ -171,6 +177,7 @@ extension MailClient {
 
   private func saveUnsubscribe(_ job: UnsubscribeJob) async throws {
     try await repository.put(job, bucket: "unsubscribe", key: job.id)
+    diagnose("Unsubscribe", job.phase.rawValue, account: job.accountID, item: job.id, failed: job.phase == .failed)
     unsubscribeJobs[job.id] = job
     refreshUnsubscribeJobs()
   }
@@ -215,6 +222,7 @@ extension MailClient {
     job.routeKey = routeKey
     job.confirmationMessageID = remote.messageID
     try await repository.addAnnoyanceRule(rule, recording: JournalChange(put: job, bucket: "unsubscribe", key: job.id))
+    diagnose("Unsubscribe", job.phase.rawValue, account: job.accountID, item: job.id, failed: job.phase == .failed)
     unsubscribeJobs[job.id] = job
     refreshUnsubscribeJobs()
     scheduleUnsubscribe(job.id)
@@ -225,12 +233,13 @@ extension MailClient {
     guard unsubscribeTasks[id] == nil else { return }
     unsubscribeTasks[id] = Task {
       do { try await runUnsubscribe(id) }
-      catch { await recordUnsubscribeError(id) }
+      catch { await recordUnsubscribeError(id, error: error) }
       await finishUnsubscribeTask(id)
     }
   }
 
-  private func recordUnsubscribeError(_ id: String) async {
+  private func recordUnsubscribeError(_ id: String, error: Error) async {
+    diagnose("Unsubscribe request", item: id, error: error)
     guard var job = unsubscribeJobs[id], job.phase != .confirmed else { return }
     if job.phase == .working {
       job.phase = .needsUser
@@ -240,7 +249,10 @@ extension MailClient {
       job.detail = "Daymail could not prepare the request. Retry when the account is available."
     }
     do { try await saveUnsubscribe(job) }
-    catch { state.status = "Daymail could not save the unsubscribe status." }
+    catch {
+      diagnose("Unsubscribe checkpoint", item: id, error: error)
+      state.status = "Daymail could not save the unsubscribe status."
+    }
   }
 
   private func runUnsubscribe(_ id: String) async throws {
@@ -269,6 +281,7 @@ extension MailClient {
       do {
         try await environment.postUnsubscribe(url)
       } catch let error as OneClickError {
+        diagnose("One-click unsubscribe", account: job.accountID, item: job.id, error: error)
         switch error {
         case .unavailable, .rejected:
           if !job.emailRejected, let mail = options.mail {
@@ -320,7 +333,7 @@ extension MailClient {
           unsubscribeTasks[id] == nil, !operationIDs.contains("unsubscribe-receipt/" + id) else { return }
     unsubscribeTasks[id] = Task {
       do { try await browseUnsubscribe(job, url: url, manual: true) }
-      catch { await recordUnsubscribeError(id) }
+      catch { await recordUnsubscribeError(id, error: error) }
       await finishUnsubscribeTask(id)
     }
   }
@@ -432,7 +445,7 @@ extension MailClient {
       let pending = job
       unsubscribeTasks[job.id] = Task {
         do { try await browseUnsubscribe(pending, url: url, manual: false) }
-        catch { await recordUnsubscribeError(pending.id) }
+        catch { await recordUnsubscribeError(pending.id, error: error) }
         await finishUnsubscribeTask(pending.id)
       }
     }

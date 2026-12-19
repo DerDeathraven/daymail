@@ -23,6 +23,7 @@ extension MailClient {
       try Task.checkCancellation()
       let latest = try await notificationRow(id, accountID: accountID)
       guard latest.location == row.location else { throw StoreError("The message moved while opening.") }
+      diagnose("Notification preview body", account: accountID, item: id, error: error)
       var header = item(latest)
       header.bodyLoadError = error.localizedDescription
       return header

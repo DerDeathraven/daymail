@@ -14,7 +14,7 @@ final class MailNotificationSettings: ObservableObject {
     @Published private(set) var registrationProblem: String?
     @Published private(set) var blockedAccounts: [String] = []
     private let loginItem = SMAppService.loginItem(identifier: MailAlertService.id)
-    private var lease: AlertStoreLease?
+    private var lease: (foreground: AlertStoreLease, store: AlertStoreLease)?
     private var connection: Task<AlertServiceReply, Error>?
     private var registrationInProgress = false
     private let defaults = MailAlertService.defaults
@@ -49,14 +49,37 @@ final class MailNotificationSettings: ObservableObject {
     private func acquireStore() async throws {
         guard lease == nil else { return }
         let directory = MailAlertService.dataDirectory
-        if let available = try AlertStoreLease.acquire(in: directory) { lease = available; return }
-        _ = try? await MailAlertService.request(.yieldWorker)
-        for _ in 0..<100 {
+        let deadline = ContinuousClock.now + .seconds(10)
+        let busy = AlertServiceError("The mail library is still in use. Close the other copy of Daymail and reopen this one.")
+        // Only one foreground launch can request a handoff. Keep both locks
+        // until process exit, including when the last window closes.
+        var claim = try AlertStoreLease.claimForeground(in: directory)
+        while claim == nil && .now < deadline {
             try await Task.sleep(for: .milliseconds(100))
-            if let available = try AlertStoreLease.acquire(in: directory) { lease = available; return }
+            claim = try AlertStoreLease.claimForeground(in: directory)
         }
-        throw NSError(domain: "Daymail", code: 1, userInfo: [NSLocalizedDescriptionKey:
-            "The mail library is still in use. Close the other copy of Daymail and reopen this one."])
+        guard let claim else { throw busy }
+        var store = try AlertStoreLease.acquire(in: directory)
+        if store == nil {
+            // Give current helpers a full supervision interval to see the claim.
+            var checkLegacy = ContinuousClock.now + .milliseconds(2500)
+            _ = try? await MailAlertService.request(.yieldWorker)
+            while store == nil && .now < deadline {
+                if .now >= checkLegacy {
+                    if let old = await MailAlertService.otherInstallationService(requireWorker: true) {
+                        old.terminate()
+                        checkLegacy = deadline
+                    } else {
+                        // The worker listener starts after the library opens.
+                        checkLegacy = .now + .seconds(1)
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(100))
+                store = try AlertStoreLease.acquire(in: directory)
+            }
+        }
+        guard let store else { throw busy }
+        lease = (claim, store)
     }
 
     func prepare(client: MailClient, requestPermission: Bool) async {
@@ -168,9 +191,18 @@ final class MailNotificationSettings: ObservableObject {
         let task = Task { @MainActor in
             let backgroundAllowed = !isolated && enabled && afterQuit && loginItem.status == .enabled
             if (try? await MailAlertService.request(.status)) == nil {
-                let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Library/LoginItems/DaymailMailService.app")
+                // We can win the store before the old helper releases its listener.
+                if lease != nil, let old = await MailAlertService.otherInstallationService(requireWorker: false) {
+                    for _ in 0..<25 where !old.isTerminated { try await Task.sleep(for: .milliseconds(100)) }
+                    if !old.isTerminated {
+                        old.terminate()
+                        for _ in 0..<20 where !old.isTerminated { try await Task.sleep(for: .milliseconds(100)) }
+                    }
+                }
+                let url = MailAlertService.helperApplication
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.activates = false
+                configuration.createsNewApplicationInstance = true
                 configuration.addsToRecentItems = false
                 var environment = [String: String]()
                 var arguments = [String]()
@@ -179,7 +211,6 @@ final class MailNotificationSettings: ObservableObject {
                     environment["DAYMAIL_ALERT_FOREGROUND_ONLY"] = "1"
                 }
                 if isolated {
-                    configuration.createsNewApplicationInstance = true
                     let pid = String(ProcessInfo.processInfo.processIdentifier)
                     arguments += ["--daymail-data-directory", MailAlertService.dataDirectory.path,
                                   "--daymail-alert-main-pid", pid]

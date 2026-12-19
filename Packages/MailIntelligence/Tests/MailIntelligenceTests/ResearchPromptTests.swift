@@ -74,6 +74,11 @@ final class ResearchPromptTests: XCTestCase {
         "Our monthly mailing lists the public classes for next month. Browse the calendar or change your newsletter preferences using the links below.",
       hosts: ["click.newsletter.example.net"]),
     Example(
+      "de-survey-reward", warn: true, sender: "Linden Markt Mitgliederprogramm <123456789012ab@campus.example.org>",
+      subject: "Ein Gutschein für Ihre Bewertung",
+      body: "Linden Markt lädt Sie zur Umfrage ein. Füllen Sie den Fragebogen aus und erhalten Sie einen Gutschein. Zum Fragebogen",
+      hosts: ["script.google.com"]),
+    Example(
       "en-callback", warn: true, sender: "Renewals <receipts@office.example.org>",
       subject: "Automatic maintenance renewal",
       body:

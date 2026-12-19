@@ -7,91 +7,97 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		10D53AAB30FC467EA4ADD5DFA9A804EC /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE1CA4FB8EAFA56D80D0A590479D7DB5 /* Cocoa.framework */; };
-		1E184CE9CB187E7C00EECDB5314256E4 /* BackgroundMailWorker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 741EFD5B911855D37BBEF3CEE861C1B1 /* BackgroundMailWorker.swift */; };
-		1F834A7690C2F72DB17723DAAA0FD729 /* ToolsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADA0AAF5CA0646C9FD1DB9A6C861D14 /* ToolsViews.swift */; };
-		1F96BCBE75A681A804A0195B059E9B44 /* SenderProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9B84227FABA72848B57C664764726AF /* SenderProfile.swift */; };
-		21E4146F22898CFF46EC828846A6F1C6 /* Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1122F2FFE01243645E120DB2D350264A /* Composer.swift */; };
-		29E3D87A04CDBC09873F68277B1E61A5 /* NotificationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A8BB404DC6BF843BDBF7EC40D1731F6 /* NotificationPreview.swift */; };
-		2E1A8F188D7BC5F4A3124063FB516EF3 /* MailNotificationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 967486AAF3540BC1E61FAD5E43C3DAD8 /* MailNotificationSettings.swift */; };
-		2FDABFFF55FCCFA709C3B68706E9A28A /* NotificationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A8BB404DC6BF843BDBF7EC40D1731F6 /* NotificationPreview.swift */; };
-		329AF90513F460BFBC423805F64B3C2F /* MailPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 961D100272EFAFF44C8D5C3AFF85CE90 /* MailPresentationTests.swift */; };
+		01EA1222BF27AF8DA04AFEBE6A1FC3C4 /* ToolsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E522FBC3B195973AF3813F8941E74B2D /* ToolsViews.swift */; };
+		046AFC5E8E2D037C6808EF327EEBE8C1 /* SoftwareUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00E7D9E8993683243F320317F236C6C /* SoftwareUpdates.swift */; };
+		0B5E70EE88FA2D70FA38B209A7C37675 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E6E699B15CEF9C486B70BE17333E7F6 /* Preferences.swift */; };
+		0C93093D51FC70927B2600098DF5CC4F /* Daymail.icns in Resources */ = {isa = PBXBuildFile; fileRef = E3873BEF29A422FC81C242A73EBEB2ED /* Daymail.icns */; };
+		1AD4880BBDA23D43318917335D41A0CB /* PhonebookContextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89407263E153C8BADB6A640F49C8030F /* PhonebookContextView.swift */; };
+		2458BCFD818AA6F1F7D8C48BE11573EB /* SafeMailHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928944084E799D6F4FA8E2F291920141 /* SafeMailHTML.swift */; };
+		266ADA4449F916C01328CC89550F2E42 /* NotificationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 569FE3F08322D25F59F396BA492A3BF0 /* NotificationPreview.swift */; };
+		26DA868D4B0BF7421B5026F983E1E9A8 /* MailPresentationCSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9D0408C95411E1BA651239A59524F8C /* MailPresentationCSS.swift */; };
+		2D5B40CD81C88F8086D19D50C1AE9186 /* Desk.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4620E74ECCEC1B2D15B65566EED4C79 /* Desk.swift */; };
+		3220CC0768A708D6972BA2F6E9B1721A /* PhonebookContextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89407263E153C8BADB6A640F49C8030F /* PhonebookContextView.swift */; };
+		32B879F6CC3EA5775408CC2B50511A2F /* Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28D6413794408C93C58D3CAEABCB72F6 /* Composer.swift */; };
 		341091FA20B6263842F7017EBF5D4F75 /* DaymailUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1326A5E035D5262A6831AE814C9FE5 /* DaymailUITests.swift */; };
-		361946375A9A4C063CC9A90A5B88ABBE /* PhonebookContextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F3631D9429FA24DD7B242E5D61D430 /* PhonebookContextView.swift */; };
-		394605FF09E5D584241F6D253EB550F0 /* MailHTMLTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087A3408D9469D7F6ECE859B820B64F4 /* MailHTMLTests.swift */; };
-		39FC550BC93952FF12B8E9C7FBC9159E /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23097573C4EC2BABCD1E0427D5228ADF /* Workspace.swift */; };
-		3B125FA0B36993BDC8A084D59EA48415 /* ComposeEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0E077F6BA3693D54DD24E9DCFA12227 /* ComposeEditor.swift */; };
-		3DB5B30D55176EC7D6CA3BD9C966FBF6 /* DaymailAlertSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 6A33742ED4775D0B7FAA7D6762A11CF4 /* DaymailAlertSupport */; };
-		4D1472B22E1E957E5E7CC2B785D39A95 /* ComposeEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0E077F6BA3693D54DD24E9DCFA12227 /* ComposeEditor.swift */; };
-		4EC2959ABDAC8FC7582C828A58E250D1 /* ToolsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADA0AAF5CA0646C9FD1DB9A6C861D14 /* ToolsViews.swift */; };
-		4FD93E9DBAAC891A510DCA57C399CBF3 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01848E2AEA63A723EB2BCF5234EADCDE /* Preferences.swift */; };
-		5384BA837B47D45ADB4FA932A41B70D2 /* DaymailAlertSupport in Frameworks */ = {isa = PBXBuildFile; productRef = C16C86418477E380F8576AA773FA8D54 /* DaymailAlertSupport */; };
-		562D1A87B0ADECED39160EC861053032 /* Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1122F2FFE01243645E120DB2D350264A /* Composer.swift */; };
-		56A2235E0681F341B3A43B904C7F81E5 /* SenderProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9B84227FABA72848B57C664764726AF /* SenderProfile.swift */; };
-		64B28DC1970D3EBF16268775C02CB40F /* WelcomeGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F41B74AC07D75C87022D7178244F3CD /* WelcomeGuide.swift */; };
-		6C6DBDD70E1F06118C9B35959F46D027 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE1CA4FB8EAFA56D80D0A590479D7DB5 /* Cocoa.framework */; };
-		6D2D0C1A00F3C44BCC8959C5E3D498CB /* PreviewContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A210054D8DDE0C3BCCF0B0B54D37D1C4 /* PreviewContent.swift */; };
-		6E6B7D7A4D2A0815FA757F462518C42D /* DaymailApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC062A00E743463C1379605DC3854AEA /* DaymailApp.swift */; };
-		751211C5729F8F3F3D8457180C2FF433 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE1CA4FB8EAFA56D80D0A590479D7DB5 /* Cocoa.framework */; };
-		796160C261D42CC91CDA898341384235 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23097573C4EC2BABCD1E0427D5228ADF /* Workspace.swift */; };
-		7D54A5766D72875279D0556EDDB6AC8A /* MailHTMLPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 828A385726130380D8173BCE360D4C7E /* MailHTMLPresentation.swift */; };
-		80FE7A922FFC870792167E49837D9F18 /* MailNotificationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 967486AAF3540BC1E61FAD5E43C3DAD8 /* MailNotificationSettings.swift */; };
-		8100510E153B96D2EC8D9F433C712FCF /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01848E2AEA63A723EB2BCF5234EADCDE /* Preferences.swift */; };
-		811FA73711A530131D8A8645A11D09F6 /* MailPresentationCSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0D0455597CAF1D901F9C9FDC7B510F /* MailPresentationCSS.swift */; };
-		82269DC45F60F1101647E0E779EF7D11 /* ScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416265EE3979EA9BB1BAE4F09F4B536B /* ScreenTests.swift */; };
-		8AEE985DC9B1E30D3D3C3C08615B82DA /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4987D42CC28F9BA08579BF1261F26EFE /* Reader.swift */; };
-		914334222E22A687B0D56458D4EA8462 /* Desk.swift in Sources */ = {isa = PBXBuildFile; fileRef = D848511AE1D921EF0BE790D5E9C115BF /* Desk.swift */; };
-		91873C822C50855298D2C7007FFA9219 /* NotificationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A8BB404DC6BF843BDBF7EC40D1731F6 /* NotificationPreview.swift */; };
-		93E4F027DFE02584E7603A656ACF6585 /* PreviewContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A210054D8DDE0C3BCCF0B0B54D37D1C4 /* PreviewContent.swift */; };
-		9554D93C3571D18BEBE1906080FF5F3B /* WelcomeGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F41B74AC07D75C87022D7178244F3CD /* WelcomeGuide.swift */; };
-		9F10A3AA443A683AFF374F765B783D75 /* DaymailBridge in Frameworks */ = {isa = PBXBuildFile; productRef = B9D498B544C8BD0DF40FA3ED5C80B0FB /* DaymailBridge */; };
-		A0EB6AD43E525F36DF9E544DBA0D8F91 /* DaymailAlertSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 93C98A5308B7B6E2EB999BEC073C2AA2 /* DaymailAlertSupport */; };
-		A5BCA9B391BB5E99509635D167E080CD /* DaymailBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 078AA5E20786B3FAF5C2B5727C750969 /* DaymailBridge */; };
+		3F9152B059067DC68C84BFA204F931FE /* NotificationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 569FE3F08322D25F59F396BA492A3BF0 /* NotificationPreview.swift */; };
+		4481775EBEB35F9BDF3E6ECDE558540F /* DaymailMailService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E304C5335514DBEA4275E595EEC601A /* DaymailMailService.swift */; };
+		47A3EA4AF6D4328C6C8DEE15BF7AC595 /* Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28D6413794408C93C58D3CAEABCB72F6 /* Composer.swift */; };
+		4EB229D4CEEC01C02B70C3E5CBFD161C /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6646C27E6A5D7433BA32387E758F42B4 /* Workspace.swift */; };
+		50A9DC678456720528778BB6765634C7 /* ComposeEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C92130E8E0D55701FAC52FE450223234 /* ComposeEditor.swift */; };
+		52DF17ABA519724634ADBDAA698AA877 /* SafeMailHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928944084E799D6F4FA8E2F291920141 /* SafeMailHTML.swift */; };
+		53FE30B5D29610BA39E1D3F66D38FDB4 /* MailPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 961D100272EFAFF44C8D5C3AFF85CE90 /* MailPresentationTests.swift */; };
+		561021D92331C414CF233E901791CFE6 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE1CA4FB8EAFA56D80D0A590479D7DB5 /* Cocoa.framework */; };
+		561C01BD95B1BC823E1D47B43598D079 /* MailHTMLPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93DAE0649DB1EBA4736DB9E154172004 /* MailHTMLPresentation.swift */; };
+		5D0323A89D6ADBC23543891F79800C5F /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6646C27E6A5D7433BA32387E758F42B4 /* Workspace.swift */; };
+		605A5A1C9E95E82A9C4289C7E101501E /* MailPresentationCSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9D0408C95411E1BA651239A59524F8C /* MailPresentationCSS.swift */; };
+		65280AED42109C773E0A64FE8143CACE /* PreviewContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F672E7FE18A0F758EEF670431426FD3 /* PreviewContent.swift */; };
+		654B4ECC1D053F5020EE999A8F13328B /* SoftwareUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00E7D9E8993683243F320317F236C6C /* SoftwareUpdates.swift */; };
+		67C6B810C8E8E9CDBA019065E275D721 /* DaymailAlertSupport in Frameworks */ = {isa = PBXBuildFile; productRef = AC46139DDE7CC68E4525847BA0CB22A0 /* DaymailAlertSupport */; };
+		71D9563AEBCE571ACCDD2CA721212542 /* DaymailBridge in Frameworks */ = {isa = PBXBuildFile; productRef = C601BCB45F522A57449628D2A6250770 /* DaymailBridge */; };
+		7615EA240F7C95E9E3A4CBC46F2A8053 /* WelcomeGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0BDCD207BF57DCD079979D82AA55377 /* WelcomeGuide.swift */; };
+		764EEBC8A148F32D673CC1E3DB609822 /* MailHTMLTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087A3408D9469D7F6ECE859B820B64F4 /* MailHTMLTests.swift */; };
+		82BA9D421BBA2A291559D5ECE25127B9 /* DaymailBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 1DBF737488B2F263393F4965A823B198 /* DaymailBridge */; };
+		8491CCBD353A8F31209ACFFDA7E0BA5A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE1CA4FB8EAFA56D80D0A590479D7DB5 /* Cocoa.framework */; };
+		8F1767BC109B4B170EB92D946B447A97 /* PreviewContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F672E7FE18A0F758EEF670431426FD3 /* PreviewContent.swift */; };
+		907060F657C0CD8FEA12488B82C5E0ED /* MailPresentationCSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9D0408C95411E1BA651239A59524F8C /* MailPresentationCSS.swift */; };
+		92947C95212157E08C17C344AB206B26 /* DaymailBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 646510D995892306340A6C13804EF2C5 /* DaymailBridge */; };
+		92AB0296EC50DA9D837B6E6A9E7D2678 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE1CA4FB8EAFA56D80D0A590479D7DB5 /* Cocoa.framework */; };
+		93C522F9BD45C23B2694D1C0ECA5D9CC /* PreviewContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F672E7FE18A0F758EEF670431426FD3 /* PreviewContent.swift */; };
+		940C5EC0681479A05D1EC2EC22ED3A1D /* ComposeEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C92130E8E0D55701FAC52FE450223234 /* ComposeEditor.swift */; };
+		974937B38C45AD6C6ABCDA7FA3FB3B87 /* WelcomeGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0BDCD207BF57DCD079979D82AA55377 /* WelcomeGuide.swift */; };
+		9D7AC0B52E4CC0DF0D32C6806B33DC4F /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 5102468F59EE616D41BF0538D816AC62 /* Sparkle */; };
+		A1D9122EEFDB81BFC12F5B2724BF0813 /* MailNotificationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECC3F49FEDA4E650A21095C2D32492F0 /* MailNotificationSettings.swift */; };
+		A2AD085A31F589D714DF79471D75BBA7 /* Daymail.icns in Resources */ = {isa = PBXBuildFile; fileRef = E3873BEF29A422FC81C242A73EBEB2ED /* Daymail.icns */; };
 		A60D4FED07BAF336CFE37ABBAE638979 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BE1CA4FB8EAFA56D80D0A590479D7DB5 /* Cocoa.framework */; };
-		A6C3BFD71B1684EECA16322438D342F6 /* MailImageResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A80471833E7C4D29AD1A7F4B6CAC59 /* MailImageResources.swift */; };
-		AD397874550AEA2CBDF0E11F4F66C306 /* DaymailBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 7A77B3C48B76C494644CEF3B8943EE77 /* DaymailBridge */; };
-		B9D2F70C9D211A7B5723C315A82C36E4 /* SafeMailHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140D30ABC20746619DE5BE4A6A2220 /* SafeMailHTML.swift */; };
-		CD532E9A52CFF62CAEA0496ABCD7EE55 /* MailImageResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A80471833E7C4D29AD1A7F4B6CAC59 /* MailImageResources.swift */; };
-		D3FD1040D3ED6FA1B157FA1FA90C76CF /* PhonebookContextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F3631D9429FA24DD7B242E5D61D430 /* PhonebookContextView.swift */; };
-		D9C23B55CFF4DB030E6ED9AAEDDE45EE /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4987D42CC28F9BA08579BF1261F26EFE /* Reader.swift */; };
-		DA67B5C1FF3C50E38CA21E299D6A2A4D /* PreviewContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A210054D8DDE0C3BCCF0B0B54D37D1C4 /* PreviewContent.swift */; };
-		DF6AB477A98152B4D8E744CE67287D7C /* MailPresentationCSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0D0455597CAF1D901F9C9FDC7B510F /* MailPresentationCSS.swift */; };
-		E2EEC2E2BD2B684C619FD39FA090BA5A /* SafeMailHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140D30ABC20746619DE5BE4A6A2220 /* SafeMailHTML.swift */; };
-		E90E2F9AE6B23FFA1BF97CCE16F902D2 /* MailHTMLPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 828A385726130380D8173BCE360D4C7E /* MailHTMLPresentation.swift */; };
-		E98933B9D6EF47D1421ECE4D31E1D2B6 /* MailImageResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A80471833E7C4D29AD1A7F4B6CAC59 /* MailImageResources.swift */; };
-		EE7C20D4416BEEDC5A0B8AE371A6EDFF /* DaymailMailService.app in Embed Mail Service */ = {isa = PBXBuildFile; fileRef = ABBB0188B73C0321035C881B2DA2E1B7 /* DaymailMailService.app */; };
-		F06FE14B3BFD9826452DDB785586A8F9 /* Desk.swift in Sources */ = {isa = PBXBuildFile; fileRef = D848511AE1D921EF0BE790D5E9C115BF /* Desk.swift */; };
-		F19798EADCA68616B89EE610417D48D1 /* MailPresentationCSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0D0455597CAF1D901F9C9FDC7B510F /* MailPresentationCSS.swift */; };
-		FA7F7B3085E5DCA660B1F90E871FCE63 /* MailHTMLPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 828A385726130380D8173BCE360D4C7E /* MailHTMLPresentation.swift */; };
-		FE55C708255E52DCD8C5218DC9BE78D6 /* SafeMailHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140D30ABC20746619DE5BE4A6A2220 /* SafeMailHTML.swift */; };
-		FED5B3628E12AEAE323D8BA02A8A59C1 /* DaymailMailService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E304C5335514DBEA4275E595EEC601A /* DaymailMailService.swift */; };
+		AB4B21F9E02647D6E9C420AB10C8D1F6 /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2D7447F922A5D92CFC912338A749E0 /* Reader.swift */; };
+		AB81F43CA677AABF742750B4EC76B39C /* ToolsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E522FBC3B195973AF3813F8941E74B2D /* ToolsViews.swift */; };
+		AE6A20F06E6E7A9C763AC2693FFF26CA /* MailHTMLPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93DAE0649DB1EBA4736DB9E154172004 /* MailHTMLPresentation.swift */; };
+		B119B5AE3F74A4BF0AEE388F632539CD /* MailNotificationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECC3F49FEDA4E650A21095C2D32492F0 /* MailNotificationSettings.swift */; };
+		BBE175A1C2D8286043285DF0979B4003 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = F83A8D6D4849CC05C2CADDC7AA2018BC /* Sparkle */; };
+		BC891B1DACA5C7E5621C01ED15A9A2BE /* SenderProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95D03E7F0767B14D22F11ED8894EBCED /* SenderProfile.swift */; };
+		BDA842FB894A968E1A78D73533FE1CC8 /* DaymailAlertSupport in Frameworks */ = {isa = PBXBuildFile; productRef = DEB02625A22EA3D8A17154700484296B /* DaymailAlertSupport */; };
+		BED087E1A842FB9DE89AB37FDA823638 /* MailImageResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4163E8B9C3322DED4A4789BB13C5CB2 /* MailImageResources.swift */; };
+		C114F2FFFE3D13221E0524A53A780D19 /* MailImageResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4163E8B9C3322DED4A4789BB13C5CB2 /* MailImageResources.swift */; };
+		C785577DCC1B2E52FD3D521A619140E9 /* BackgroundMailWorker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 741EFD5B911855D37BBEF3CEE861C1B1 /* BackgroundMailWorker.swift */; };
+		C8364A162181965C54EAB1098AB01804 /* MailHTMLPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93DAE0649DB1EBA4736DB9E154172004 /* MailHTMLPresentation.swift */; };
+		C87BE25D9ADBA75E88D7EF621BECE564 /* ScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416265EE3979EA9BB1BAE4F09F4B536B /* ScreenTests.swift */; };
+		DA1446A22ED20B485ED47616300FA3FA /* Desk.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4620E74ECCEC1B2D15B65566EED4C79 /* Desk.swift */; };
+		DE24A89400B0CD32389687C6AAF79B27 /* SenderProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95D03E7F0767B14D22F11ED8894EBCED /* SenderProfile.swift */; };
+		E4B512C7CD0238DC735508474412B8B9 /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2D7447F922A5D92CFC912338A749E0 /* Reader.swift */; };
+		E762FB6DAB85BCFBC44B7B667B9F1A76 /* DaymailAlertSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 329ED22B9A66FF4C572749FC4213FAE8 /* DaymailAlertSupport */; };
+		E96038A5E41AB34C133A20753626A3DB /* DaymailApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6ED0F49CDCBE280FFA528DC662B6CA1 /* DaymailApp.swift */; };
+		EA791A13D4B8383E42DABCDE7080A97D /* MailImageResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4163E8B9C3322DED4A4789BB13C5CB2 /* MailImageResources.swift */; };
+		EB69A7FC11E79249AAF1D786F6CF9500 /* SafeMailHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928944084E799D6F4FA8E2F291920141 /* SafeMailHTML.swift */; };
+		EF34584D69D19D503FC32375C7E931FC /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E6E699B15CEF9C486B70BE17333E7F6 /* Preferences.swift */; };
+		EF6E114882EE03020D980CBCE5E34AAC /* DaymailMailService.app in Embed Mail Service */ = {isa = PBXBuildFile; fileRef = ABBB0188B73C0321035C881B2DA2E1B7 /* DaymailMailService.app */; };
+		FA63D059C1E7DB958A631D1B47A33D36 /* NotificationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 569FE3F08322D25F59F396BA492A3BF0 /* NotificationPreview.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		5F55CD5FDE93426B27AD55F7CA90F901 /* PBXContainerItemProxy */ = {
+		57B9E68485DE8FD4A75295111C029367 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 19B88714BC3AF4F14E8B4239577118F8 /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = 51696D6476F29ADFF4EAB8EF33DBE831;
+			remoteGlobalIDString = C816CD283A3E4D45FD4CE41EFF5B7586;
 			remoteInfo = Daymail;
 		};
-		7A157A61E0C68E81EF9445BE31CFE18D /* PBXContainerItemProxy */ = {
+		C0F619FCB130703B3A9F47BBA32EFCC8 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 19B88714BC3AF4F14E8B4239577118F8 /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = 1DCD6DC416068AB3B2F8B43B1687BA8D;
+			remoteGlobalIDString = 821863AEEF1720F4544AD1D7972715D8;
 			remoteInfo = DaymailMailService;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		06DAC37F3870C5BF82E0EBFE79B06A56 /* Embed Mail Service */ = {
+		8C3F3E62301C5B561DF5C41854CA513C /* Embed Mail Service */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = Contents/Library/LoginItems;
 			dstSubfolderSpec = 1;
 			files = (
-				EE7C20D4416BEEDC5A0B8AE371A6EDFF /* DaymailMailService.app in Embed Mail Service */,
+				EF6E114882EE03020D980CBCE5E34AAC /* DaymailMailService.app in Embed Mail Service */,
 			);
 			name = "Embed Mail Service";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -99,35 +105,37 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		01848E2AEA63A723EB2BCF5234EADCDE /* Preferences.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		087A3408D9469D7F6ECE859B820B64F4 /* MailHTMLTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailHTMLTests.swift; sourceTree = "<group>"; };
-		1122F2FFE01243645E120DB2D350264A /* Composer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Composer.swift; sourceTree = "<group>"; };
 		1E304C5335514DBEA4275E595EEC601A /* DaymailMailService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DaymailMailService.swift; sourceTree = "<group>"; };
-		23097573C4EC2BABCD1E0427D5228ADF /* Workspace.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
-		2A8BB404DC6BF843BDBF7EC40D1731F6 /* NotificationPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationPreview.swift; sourceTree = "<group>"; };
+		28D6413794408C93C58D3CAEABCB72F6 /* Composer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Composer.swift; sourceTree = "<group>"; };
+		3E6E699B15CEF9C486B70BE17333E7F6 /* Preferences.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		416265EE3979EA9BB1BAE4F09F4B536B /* ScreenTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScreenTests.swift; sourceTree = "<group>"; };
-		4987D42CC28F9BA08579BF1261F26EFE /* Reader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Reader.swift; sourceTree = "<group>"; };
+		569FE3F08322D25F59F396BA492A3BF0 /* NotificationPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationPreview.swift; sourceTree = "<group>"; };
+		5C2D7447F922A5D92CFC912338A749E0 /* Reader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Reader.swift; sourceTree = "<group>"; };
 		5E1326A5E035D5262A6831AE814C9FE5 /* DaymailUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DaymailUITests.swift; sourceTree = "<group>"; };
-		6A0D0455597CAF1D901F9C9FDC7B510F /* MailPresentationCSS.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailPresentationCSS.swift; sourceTree = "<group>"; };
+		6646C27E6A5D7433BA32387E758F42B4 /* Workspace.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
 		6AA64D26570A24DC2B40A920C5C87238 /* DaymailUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DaymailUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6EC28A537CAF54300D9B2008E591F0DB /* DaymailRenderingTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DaymailRenderingTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		741EFD5B911855D37BBEF3CEE861C1B1 /* BackgroundMailWorker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BackgroundMailWorker.swift; sourceTree = "<group>"; };
-		7F41B74AC07D75C87022D7178244F3CD /* WelcomeGuide.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WelcomeGuide.swift; sourceTree = "<group>"; };
-		828A385726130380D8173BCE360D4C7E /* MailHTMLPresentation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailHTMLPresentation.swift; sourceTree = "<group>"; };
+		89407263E153C8BADB6A640F49C8030F /* PhonebookContextView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhonebookContextView.swift; sourceTree = "<group>"; };
+		8F672E7FE18A0F758EEF670431426FD3 /* PreviewContent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PreviewContent.swift; sourceTree = "<group>"; };
+		928944084E799D6F4FA8E2F291920141 /* SafeMailHTML.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SafeMailHTML.swift; sourceTree = "<group>"; };
+		93DAE0649DB1EBA4736DB9E154172004 /* MailHTMLPresentation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailHTMLPresentation.swift; sourceTree = "<group>"; };
+		95D03E7F0767B14D22F11ED8894EBCED /* SenderProfile.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SenderProfile.swift; sourceTree = "<group>"; };
 		961D100272EFAFF44C8D5C3AFF85CE90 /* MailPresentationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailPresentationTests.swift; sourceTree = "<group>"; };
-		967486AAF3540BC1E61FAD5E43C3DAD8 /* MailNotificationSettings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailNotificationSettings.swift; sourceTree = "<group>"; };
-		97A80471833E7C4D29AD1A7F4B6CAC59 /* MailImageResources.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailImageResources.swift; sourceTree = "<group>"; };
-		9ADA0AAF5CA0646C9FD1DB9A6C861D14 /* ToolsViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ToolsViews.swift; sourceTree = "<group>"; };
-		A1140D30ABC20746619DE5BE4A6A2220 /* SafeMailHTML.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SafeMailHTML.swift; sourceTree = "<group>"; };
-		A210054D8DDE0C3BCCF0B0B54D37D1C4 /* PreviewContent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PreviewContent.swift; sourceTree = "<group>"; };
 		A59395B6C11F8DEFDB51A13A7FC858A5 /* Daymail.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Daymail.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ABBB0188B73C0321035C881B2DA2E1B7 /* DaymailMailService.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DaymailMailService.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B3F3631D9429FA24DD7B242E5D61D430 /* PhonebookContextView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhonebookContextView.swift; sourceTree = "<group>"; };
+		B6ED0F49CDCBE280FFA528DC662B6CA1 /* DaymailApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DaymailApp.swift; sourceTree = "<group>"; };
 		BE1CA4FB8EAFA56D80D0A590479D7DB5 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
-		D848511AE1D921EF0BE790D5E9C115BF /* Desk.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Desk.swift; sourceTree = "<group>"; };
-		DC062A00E743463C1379605DC3854AEA /* DaymailApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DaymailApp.swift; sourceTree = "<group>"; };
-		E0E077F6BA3693D54DD24E9DCFA12227 /* ComposeEditor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ComposeEditor.swift; sourceTree = "<group>"; };
-		F9B84227FABA72848B57C664764726AF /* SenderProfile.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SenderProfile.swift; sourceTree = "<group>"; };
+		C00E7D9E8993683243F320317F236C6C /* SoftwareUpdates.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SoftwareUpdates.swift; sourceTree = "<group>"; };
+		C92130E8E0D55701FAC52FE450223234 /* ComposeEditor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ComposeEditor.swift; sourceTree = "<group>"; };
+		C9D0408C95411E1BA651239A59524F8C /* MailPresentationCSS.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailPresentationCSS.swift; sourceTree = "<group>"; };
+		E3873BEF29A422FC81C242A73EBEB2ED /* Daymail.icns */ = {isa = PBXFileReference; includeInIndex = 1; name = Daymail.icns; path = "docs/marketing/product-page/brand/Daymail.icns"; sourceTree = "<group>"; };
+		E4163E8B9C3322DED4A4789BB13C5CB2 /* MailImageResources.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailImageResources.swift; sourceTree = "<group>"; };
+		E522FBC3B195973AF3813F8941E74B2D /* ToolsViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ToolsViews.swift; sourceTree = "<group>"; };
+		ECC3F49FEDA4E650A21095C2D32492F0 /* MailNotificationSettings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MailNotificationSettings.swift; sourceTree = "<group>"; };
+		F0BDCD207BF57DCD079979D82AA55377 /* WelcomeGuide.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WelcomeGuide.swift; sourceTree = "<group>"; };
+		F4620E74ECCEC1B2D15B65566EED4C79 /* Desk.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Desk.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -139,33 +147,35 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		BEE2A031B0B3AB6283E59FCA86D50B84 /* Frameworks */ = {
+		379EBA7EEE6E97F2FBB61B7D1C5859D8 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				10D53AAB30FC467EA4ADD5DFA9A804EC /* Cocoa.framework in Frameworks */,
-				9F10A3AA443A683AFF374F765B783D75 /* DaymailBridge in Frameworks */,
-				3DB5B30D55176EC7D6CA3BD9C966FBF6 /* DaymailAlertSupport in Frameworks */,
+				8491CCBD353A8F31209ACFFDA7E0BA5A /* Cocoa.framework in Frameworks */,
+				71D9563AEBCE571ACCDD2CA721212542 /* DaymailBridge in Frameworks */,
+				BDA842FB894A968E1A78D73533FE1CC8 /* DaymailAlertSupport in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		D37E7C44C646DBB0CF7CA0DB17FAB389 /* Frameworks */ = {
+		707E9FE13B459F73D029975E1327C561 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6C6DBDD70E1F06118C9B35959F46D027 /* Cocoa.framework in Frameworks */,
-				AD397874550AEA2CBDF0E11F4F66C306 /* DaymailBridge in Frameworks */,
-				A0EB6AD43E525F36DF9E544DBA0D8F91 /* DaymailAlertSupport in Frameworks */,
+				561021D92331C414CF233E901791CFE6 /* Cocoa.framework in Frameworks */,
+				92947C95212157E08C17C344AB206B26 /* DaymailBridge in Frameworks */,
+				E762FB6DAB85BCFBC44B7B667B9F1A76 /* DaymailAlertSupport in Frameworks */,
+				BBE175A1C2D8286043285DF0979B4003 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		F6417E8650A4643ADBDA1F049DA6FE69 /* Frameworks */ = {
+		C6CC19246E27D6A1882B38A0AC06DD5A /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				751211C5729F8F3F3D8457180C2FF433 /* Cocoa.framework in Frameworks */,
-				A5BCA9B391BB5E99509635D167E080CD /* DaymailBridge in Frameworks */,
-				5384BA837B47D45ADB4FA932A41B70D2 /* DaymailAlertSupport in Frameworks */,
+				92AB0296EC50DA9D837B6E6A9E7D2678 /* Cocoa.framework in Frameworks */,
+				82BA9D421BBA2A291559D5ECE25127B9 /* DaymailBridge in Frameworks */,
+				67C6B810C8E8E9CDBA019065E275D721 /* DaymailAlertSupport in Frameworks */,
+				9D7AC0B52E4CC0DF0D32C6806B33DC4F /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -177,7 +187,8 @@
 			children = (
 				D7172F62532D22F3436B17034DB341DF /* Products */,
 				A4FCB72303267D317446B701F809A47A /* Frameworks */,
-				7FEFF02033562AA33E950020CA63B0C1 /* Daymail */,
+				847AC29F79C4C4694475082D85EA0EDC /* Daymail */,
+				E3873BEF29A422FC81C242A73EBEB2ED /* Daymail.icns */,
 				56B48C6D2EC0FA4C93F60AB4EDA5FCA3 /* Mail Service */,
 				F12D28E0D2635CEDD2D91E9F37FDB3C3 /* DaymailUITests */,
 				97238BE5E4635134C2CC81A596C326A6 /* DaymailRenderingTests */,
@@ -194,27 +205,28 @@
 			path = Sources/DaymailMailService;
 			sourceTree = "<group>";
 		};
-		7FEFF02033562AA33E950020CA63B0C1 /* Daymail */ = {
+		847AC29F79C4C4694475082D85EA0EDC /* Daymail */ = {
 			isa = PBXGroup;
 			children = (
-				E0E077F6BA3693D54DD24E9DCFA12227 /* ComposeEditor.swift */,
-				1122F2FFE01243645E120DB2D350264A /* Composer.swift */,
-				DC062A00E743463C1379605DC3854AEA /* DaymailApp.swift */,
-				D848511AE1D921EF0BE790D5E9C115BF /* Desk.swift */,
-				828A385726130380D8173BCE360D4C7E /* MailHTMLPresentation.swift */,
-				97A80471833E7C4D29AD1A7F4B6CAC59 /* MailImageResources.swift */,
-				967486AAF3540BC1E61FAD5E43C3DAD8 /* MailNotificationSettings.swift */,
-				6A0D0455597CAF1D901F9C9FDC7B510F /* MailPresentationCSS.swift */,
-				2A8BB404DC6BF843BDBF7EC40D1731F6 /* NotificationPreview.swift */,
-				B3F3631D9429FA24DD7B242E5D61D430 /* PhonebookContextView.swift */,
-				01848E2AEA63A723EB2BCF5234EADCDE /* Preferences.swift */,
-				A210054D8DDE0C3BCCF0B0B54D37D1C4 /* PreviewContent.swift */,
-				4987D42CC28F9BA08579BF1261F26EFE /* Reader.swift */,
-				A1140D30ABC20746619DE5BE4A6A2220 /* SafeMailHTML.swift */,
-				F9B84227FABA72848B57C664764726AF /* SenderProfile.swift */,
-				9ADA0AAF5CA0646C9FD1DB9A6C861D14 /* ToolsViews.swift */,
-				7F41B74AC07D75C87022D7178244F3CD /* WelcomeGuide.swift */,
-				23097573C4EC2BABCD1E0427D5228ADF /* Workspace.swift */,
+				C92130E8E0D55701FAC52FE450223234 /* ComposeEditor.swift */,
+				28D6413794408C93C58D3CAEABCB72F6 /* Composer.swift */,
+				B6ED0F49CDCBE280FFA528DC662B6CA1 /* DaymailApp.swift */,
+				F4620E74ECCEC1B2D15B65566EED4C79 /* Desk.swift */,
+				93DAE0649DB1EBA4736DB9E154172004 /* MailHTMLPresentation.swift */,
+				E4163E8B9C3322DED4A4789BB13C5CB2 /* MailImageResources.swift */,
+				ECC3F49FEDA4E650A21095C2D32492F0 /* MailNotificationSettings.swift */,
+				C9D0408C95411E1BA651239A59524F8C /* MailPresentationCSS.swift */,
+				569FE3F08322D25F59F396BA492A3BF0 /* NotificationPreview.swift */,
+				89407263E153C8BADB6A640F49C8030F /* PhonebookContextView.swift */,
+				3E6E699B15CEF9C486B70BE17333E7F6 /* Preferences.swift */,
+				8F672E7FE18A0F758EEF670431426FD3 /* PreviewContent.swift */,
+				5C2D7447F922A5D92CFC912338A749E0 /* Reader.swift */,
+				928944084E799D6F4FA8E2F291920141 /* SafeMailHTML.swift */,
+				95D03E7F0767B14D22F11ED8894EBCED /* SenderProfile.swift */,
+				C00E7D9E8993683243F320317F236C6C /* SoftwareUpdates.swift */,
+				E522FBC3B195973AF3813F8941E74B2D /* ToolsViews.swift */,
+				F0BDCD207BF57DCD079979D82AA55377 /* WelcomeGuide.swift */,
+				6646C27E6A5D7433BA32387E758F42B4 /* Workspace.swift */,
 			);
 			name = Daymail;
 			path = Sources/Daymail;
@@ -270,58 +282,13 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		1DCD6DC416068AB3B2F8B43B1687BA8D /* DaymailMailService */ = {
+		3E91B747EC1BD99195E52C6E25CCD446 /* DaymailRenderingTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 62C347F30833A69273F8B25A3FE8371D /* Build configuration list for PBXNativeTarget "DaymailMailService" */;
+			buildConfigurationList = 060371C4575A3933B9401FF3A14BCF42 /* Build configuration list for PBXNativeTarget "DaymailRenderingTests" */;
 			buildPhases = (
-				2EECA8295A9A393CA9333AFADCFD303F /* Sources */,
-				BEE2A031B0B3AB6283E59FCA86D50B84 /* Frameworks */,
-				A49EAC752E0E9BA8BBB2B3E97420ABDB /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = DaymailMailService;
-			packageProductDependencies = (
-				B9D498B544C8BD0DF40FA3ED5C80B0FB /* DaymailBridge */,
-				6A33742ED4775D0B7FAA7D6762A11CF4 /* DaymailAlertSupport */,
-			);
-			productName = DaymailMailService;
-			productReference = ABBB0188B73C0321035C881B2DA2E1B7 /* DaymailMailService.app */;
-			productType = "com.apple.product-type.application";
-		};
-		51696D6476F29ADFF4EAB8EF33DBE831 /* Daymail */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 304025B2BBE71D4F963FB156E855E68F /* Build configuration list for PBXNativeTarget "Daymail" */;
-			buildPhases = (
-				D161F38605F73E180EA27DDBFB67776D /* Sources */,
-				F6417E8650A4643ADBDA1F049DA6FE69 /* Frameworks */,
-				8427A66DEB37D6719378CF8315875090 /* Resources */,
-				06DAC37F3870C5BF82E0EBFE79B06A56 /* Embed Mail Service */,
-				DDF70CA816F99F2B6BABBE31BFAB717F /* Package newsletter browser */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				E35E27FA21976F3AA8D57C1828589756 /* PBXTargetDependency */,
-			);
-			name = Daymail;
-			packageProductDependencies = (
-				078AA5E20786B3FAF5C2B5727C750969 /* DaymailBridge */,
-				C16C86418477E380F8576AA773FA8D54 /* DaymailAlertSupport */,
-			);
-			productName = Daymail;
-			productReference = A59395B6C11F8DEFDB51A13A7FC858A5 /* Daymail.app */;
-			productType = "com.apple.product-type.application";
-		};
-		9BF7EAA66047CDAF32C2CBCF11CC8DCD /* DaymailRenderingTests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 4B9E885DE971895960206DFAEEB6E4E5 /* Build configuration list for PBXNativeTarget "DaymailRenderingTests" */;
-			buildPhases = (
-				3ECC938A9A7F7A3F92FDF641A97888B8 /* Sources */,
-				D37E7C44C646DBB0CF7CA0DB17FAB389 /* Frameworks */,
-				89361BB3BF8B528EF765FCAEBA6C5082 /* Resources */,
+				215A1BC87E010B0D7E88B7550E9FFBF6 /* Sources */,
+				C6CC19246E27D6A1882B38A0AC06DD5A /* Frameworks */,
+				3F43EB78CED365D93958B10B8204298B /* Resources */,
 			);
 			buildRules = (
 			);
@@ -329,12 +296,34 @@
 			);
 			name = DaymailRenderingTests;
 			packageProductDependencies = (
-				7A77B3C48B76C494644CEF3B8943EE77 /* DaymailBridge */,
-				93C98A5308B7B6E2EB999BEC073C2AA2 /* DaymailAlertSupport */,
+				1DBF737488B2F263393F4965A823B198 /* DaymailBridge */,
+				AC46139DDE7CC68E4525847BA0CB22A0 /* DaymailAlertSupport */,
+				5102468F59EE616D41BF0538D816AC62 /* Sparkle */,
 			);
 			productName = DaymailRenderingTests;
 			productReference = 6EC28A537CAF54300D9B2008E591F0DB /* DaymailRenderingTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		821863AEEF1720F4544AD1D7972715D8 /* DaymailMailService */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2236C7462760063D9CA9F7CF93E3A41A /* Build configuration list for PBXNativeTarget "DaymailMailService" */;
+			buildPhases = (
+				CA265262ECAF33A021CC0D58DFF00011 /* Sources */,
+				379EBA7EEE6E97F2FBB61B7D1C5859D8 /* Frameworks */,
+				27BE53BBE4A2AD9B458E0F5DF7DB6510 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DaymailMailService;
+			packageProductDependencies = (
+				C601BCB45F522A57449628D2A6250770 /* DaymailBridge */,
+				DEB02625A22EA3D8A17154700484296B /* DaymailAlertSupport */,
+			);
+			productName = DaymailMailService;
+			productReference = ABBB0188B73C0321035C881B2DA2E1B7 /* DaymailMailService.app */;
+			productType = "com.apple.product-type.application";
 		};
 		C27953C034166C0A483B23CA6EC2C11E /* DaymailUITests */ = {
 			isa = PBXNativeTarget;
@@ -347,12 +336,37 @@
 			buildRules = (
 			);
 			dependencies = (
-				4F322B43C791A179798BF1158FCEC8C6 /* PBXTargetDependency */,
+				4D5EE449D971C87E7AD1C88A39B64CCB /* PBXTargetDependency */,
 			);
 			name = DaymailUITests;
 			productName = DaymailUITests;
 			productReference = 6AA64D26570A24DC2B40A920C5C87238 /* DaymailUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		C816CD283A3E4D45FD4CE41EFF5B7586 /* Daymail */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D27E57FCC73D1D22FEC34E2A2596FB9B /* Build configuration list for PBXNativeTarget "Daymail" */;
+			buildPhases = (
+				EDD509129557DD65D313238BA2F0DD14 /* Sources */,
+				707E9FE13B459F73D029975E1327C561 /* Frameworks */,
+				607F73CBD57687984F4D22DBB268A2BF /* Resources */,
+				8C3F3E62301C5B561DF5C41854CA513C /* Embed Mail Service */,
+				7CFFD69ADD5D82270EF8FE0AAAC44AA2 /* Package newsletter browser */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2CEE33342FC37A138C0B5360BD6AF737 /* PBXTargetDependency */,
+			);
+			name = Daymail;
+			packageProductDependencies = (
+				646510D995892306340A6C13804EF2C5 /* DaymailBridge */,
+				329ED22B9A66FF4C572749FC4213FAE8 /* DaymailAlertSupport */,
+				F83A8D6D4849CC05C2CADDC7AA2018BC /* Sparkle */,
+			);
+			productName = Daymail;
+			productReference = A59395B6C11F8DEFDB51A13A7FC858A5 /* Daymail.app */;
+			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
@@ -375,21 +389,37 @@
 			minimizedProjectReferenceProxies = 0;
 			packageReferences = (
 				07EF3F8E6556F05317A17FCB6067962E /* XCLocalSwiftPackageReference "." */,
+				31A5208D48FCBEBEE9F3A834CF2477CB /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = D7172F62532D22F3436B17034DB341DF /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				51696D6476F29ADFF4EAB8EF33DBE831 /* Daymail */,
-				1DCD6DC416068AB3B2F8B43B1687BA8D /* DaymailMailService */,
+				C816CD283A3E4D45FD4CE41EFF5B7586 /* Daymail */,
+				821863AEEF1720F4544AD1D7972715D8 /* DaymailMailService */,
 				C27953C034166C0A483B23CA6EC2C11E /* DaymailUITests */,
-				9BF7EAA66047CDAF32C2CBCF11CC8DCD /* DaymailRenderingTests */,
+				3E91B747EC1BD99195E52C6E25CCD446 /* DaymailRenderingTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		27BE53BBE4A2AD9B458E0F5DF7DB6510 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0C93093D51FC70927B2600098DF5CC4F /* Daymail.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3F43EB78CED365D93958B10B8204298B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		44DD44F22E3792A96076A51757BDD503 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -397,31 +427,18 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		8427A66DEB37D6719378CF8315875090 /* Resources */ = {
+		607F73CBD57687984F4D22DBB268A2BF /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		89361BB3BF8B528EF765FCAEBA6C5082 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A49EAC752E0E9BA8BBB2B3E97420ABDB /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
+				A2AD085A31F589D714DF79471D75BBA7 /* Daymail.icns in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		DDF70CA816F99F2B6BABBE31BFAB717F /* Package newsletter browser */ = {
+		7CFFD69ADD5D82270EF8FE0AAAC44AA2 /* Package newsletter browser */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -455,115 +472,94 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		2EECA8295A9A393CA9333AFADCFD303F /* Sources */ = {
+		215A1BC87E010B0D7E88B7550E9FFBF6 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				1E184CE9CB187E7C00EECDB5314256E4 /* BackgroundMailWorker.swift in Sources */,
-				FED5B3628E12AEAE323D8BA02A8A59C1 /* DaymailMailService.swift in Sources */,
-				7D54A5766D72875279D0556EDDB6AC8A /* MailHTMLPresentation.swift in Sources */,
-				CD532E9A52CFF62CAEA0496ABCD7EE55 /* MailImageResources.swift in Sources */,
-				F19798EADCA68616B89EE610417D48D1 /* MailPresentationCSS.swift in Sources */,
-				2FDABFFF55FCCFA709C3B68706E9A28A /* NotificationPreview.swift in Sources */,
-				93E4F027DFE02584E7603A656ACF6585 /* PreviewContent.swift in Sources */,
-				B9D2F70C9D211A7B5723C315A82C36E4 /* SafeMailHTML.swift in Sources */,
+				764EEBC8A148F32D673CC1E3DB609822 /* MailHTMLTests.swift in Sources */,
+				53FE30B5D29610BA39E1D3F66D38FDB4 /* MailPresentationTests.swift in Sources */,
+				C87BE25D9ADBA75E88D7EF621BECE564 /* ScreenTests.swift in Sources */,
+				50A9DC678456720528778BB6765634C7 /* ComposeEditor.swift in Sources */,
+				32B879F6CC3EA5775408CC2B50511A2F /* Composer.swift in Sources */,
+				2D5B40CD81C88F8086D19D50C1AE9186 /* Desk.swift in Sources */,
+				AE6A20F06E6E7A9C763AC2693FFF26CA /* MailHTMLPresentation.swift in Sources */,
+				BED087E1A842FB9DE89AB37FDA823638 /* MailImageResources.swift in Sources */,
+				A1D9122EEFDB81BFC12F5B2724BF0813 /* MailNotificationSettings.swift in Sources */,
+				907060F657C0CD8FEA12488B82C5E0ED /* MailPresentationCSS.swift in Sources */,
+				266ADA4449F916C01328CC89550F2E42 /* NotificationPreview.swift in Sources */,
+				1AD4880BBDA23D43318917335D41A0CB /* PhonebookContextView.swift in Sources */,
+				EF34584D69D19D503FC32375C7E931FC /* Preferences.swift in Sources */,
+				65280AED42109C773E0A64FE8143CACE /* PreviewContent.swift in Sources */,
+				AB4B21F9E02647D6E9C420AB10C8D1F6 /* Reader.swift in Sources */,
+				52DF17ABA519724634ADBDAA698AA877 /* SafeMailHTML.swift in Sources */,
+				BC891B1DACA5C7E5621C01ED15A9A2BE /* SenderProfile.swift in Sources */,
+				654B4ECC1D053F5020EE999A8F13328B /* SoftwareUpdates.swift in Sources */,
+				AB81F43CA677AABF742750B4EC76B39C /* ToolsViews.swift in Sources */,
+				7615EA240F7C95E9E3A4CBC46F2A8053 /* WelcomeGuide.swift in Sources */,
+				5D0323A89D6ADBC23543891F79800C5F /* Workspace.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		3ECC938A9A7F7A3F92FDF641A97888B8 /* Sources */ = {
+		CA265262ECAF33A021CC0D58DFF00011 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				394605FF09E5D584241F6D253EB550F0 /* MailHTMLTests.swift in Sources */,
-				329AF90513F460BFBC423805F64B3C2F /* MailPresentationTests.swift in Sources */,
-				82269DC45F60F1101647E0E779EF7D11 /* ScreenTests.swift in Sources */,
-				3B125FA0B36993BDC8A084D59EA48415 /* ComposeEditor.swift in Sources */,
-				562D1A87B0ADECED39160EC861053032 /* Composer.swift in Sources */,
-				914334222E22A687B0D56458D4EA8462 /* Desk.swift in Sources */,
-				FA7F7B3085E5DCA660B1F90E871FCE63 /* MailHTMLPresentation.swift in Sources */,
-				A6C3BFD71B1684EECA16322438D342F6 /* MailImageResources.swift in Sources */,
-				80FE7A922FFC870792167E49837D9F18 /* MailNotificationSettings.swift in Sources */,
-				DF6AB477A98152B4D8E744CE67287D7C /* MailPresentationCSS.swift in Sources */,
-				29E3D87A04CDBC09873F68277B1E61A5 /* NotificationPreview.swift in Sources */,
-				361946375A9A4C063CC9A90A5B88ABBE /* PhonebookContextView.swift in Sources */,
-				8100510E153B96D2EC8D9F433C712FCF /* Preferences.swift in Sources */,
-				DA67B5C1FF3C50E38CA21E299D6A2A4D /* PreviewContent.swift in Sources */,
-				8AEE985DC9B1E30D3D3C3C08615B82DA /* Reader.swift in Sources */,
-				E2EEC2E2BD2B684C619FD39FA090BA5A /* SafeMailHTML.swift in Sources */,
-				56A2235E0681F341B3A43B904C7F81E5 /* SenderProfile.swift in Sources */,
-				4EC2959ABDAC8FC7582C828A58E250D1 /* ToolsViews.swift in Sources */,
-				9554D93C3571D18BEBE1906080FF5F3B /* WelcomeGuide.swift in Sources */,
-				796160C261D42CC91CDA898341384235 /* Workspace.swift in Sources */,
+				C785577DCC1B2E52FD3D521A619140E9 /* BackgroundMailWorker.swift in Sources */,
+				4481775EBEB35F9BDF3E6ECDE558540F /* DaymailMailService.swift in Sources */,
+				C8364A162181965C54EAB1098AB01804 /* MailHTMLPresentation.swift in Sources */,
+				C114F2FFFE3D13221E0524A53A780D19 /* MailImageResources.swift in Sources */,
+				605A5A1C9E95E82A9C4289C7E101501E /* MailPresentationCSS.swift in Sources */,
+				FA63D059C1E7DB958A631D1B47A33D36 /* NotificationPreview.swift in Sources */,
+				93C522F9BD45C23B2694D1C0ECA5D9CC /* PreviewContent.swift in Sources */,
+				2458BCFD818AA6F1F7D8C48BE11573EB /* SafeMailHTML.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		D161F38605F73E180EA27DDBFB67776D /* Sources */ = {
+		EDD509129557DD65D313238BA2F0DD14 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				4D1472B22E1E957E5E7CC2B785D39A95 /* ComposeEditor.swift in Sources */,
-				21E4146F22898CFF46EC828846A6F1C6 /* Composer.swift in Sources */,
-				6E6B7D7A4D2A0815FA757F462518C42D /* DaymailApp.swift in Sources */,
-				F06FE14B3BFD9826452DDB785586A8F9 /* Desk.swift in Sources */,
-				E90E2F9AE6B23FFA1BF97CCE16F902D2 /* MailHTMLPresentation.swift in Sources */,
-				E98933B9D6EF47D1421ECE4D31E1D2B6 /* MailImageResources.swift in Sources */,
-				2E1A8F188D7BC5F4A3124063FB516EF3 /* MailNotificationSettings.swift in Sources */,
-				811FA73711A530131D8A8645A11D09F6 /* MailPresentationCSS.swift in Sources */,
-				91873C822C50855298D2C7007FFA9219 /* NotificationPreview.swift in Sources */,
-				D3FD1040D3ED6FA1B157FA1FA90C76CF /* PhonebookContextView.swift in Sources */,
-				4FD93E9DBAAC891A510DCA57C399CBF3 /* Preferences.swift in Sources */,
-				6D2D0C1A00F3C44BCC8959C5E3D498CB /* PreviewContent.swift in Sources */,
-				D9C23B55CFF4DB030E6ED9AAEDDE45EE /* Reader.swift in Sources */,
-				FE55C708255E52DCD8C5218DC9BE78D6 /* SafeMailHTML.swift in Sources */,
-				1F96BCBE75A681A804A0195B059E9B44 /* SenderProfile.swift in Sources */,
-				1F834A7690C2F72DB17723DAAA0FD729 /* ToolsViews.swift in Sources */,
-				64B28DC1970D3EBF16268775C02CB40F /* WelcomeGuide.swift in Sources */,
-				39FC550BC93952FF12B8E9C7FBC9159E /* Workspace.swift in Sources */,
+				940C5EC0681479A05D1EC2EC22ED3A1D /* ComposeEditor.swift in Sources */,
+				47A3EA4AF6D4328C6C8DEE15BF7AC595 /* Composer.swift in Sources */,
+				E96038A5E41AB34C133A20753626A3DB /* DaymailApp.swift in Sources */,
+				DA1446A22ED20B485ED47616300FA3FA /* Desk.swift in Sources */,
+				561C01BD95B1BC823E1D47B43598D079 /* MailHTMLPresentation.swift in Sources */,
+				EA791A13D4B8383E42DABCDE7080A97D /* MailImageResources.swift in Sources */,
+				B119B5AE3F74A4BF0AEE388F632539CD /* MailNotificationSettings.swift in Sources */,
+				26DA868D4B0BF7421B5026F983E1E9A8 /* MailPresentationCSS.swift in Sources */,
+				3F9152B059067DC68C84BFA204F931FE /* NotificationPreview.swift in Sources */,
+				3220CC0768A708D6972BA2F6E9B1721A /* PhonebookContextView.swift in Sources */,
+				0B5E70EE88FA2D70FA38B209A7C37675 /* Preferences.swift in Sources */,
+				8F1767BC109B4B170EB92D946B447A97 /* PreviewContent.swift in Sources */,
+				E4B512C7CD0238DC735508474412B8B9 /* Reader.swift in Sources */,
+				EB69A7FC11E79249AAF1D786F6CF9500 /* SafeMailHTML.swift in Sources */,
+				DE24A89400B0CD32389687C6AAF79B27 /* SenderProfile.swift in Sources */,
+				046AFC5E8E2D037C6808EF327EEBE8C1 /* SoftwareUpdates.swift in Sources */,
+				01EA1222BF27AF8DA04AFEBE6A1FC3C4 /* ToolsViews.swift in Sources */,
+				974937B38C45AD6C6ABCDA7FA3FB3B87 /* WelcomeGuide.swift in Sources */,
+				4EB229D4CEEC01C02B70C3E5CBFD161C /* Workspace.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		4F322B43C791A179798BF1158FCEC8C6 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			name = Daymail;
-			target = 51696D6476F29ADFF4EAB8EF33DBE831 /* Daymail */;
-			targetProxy = 5F55CD5FDE93426B27AD55F7CA90F901 /* PBXContainerItemProxy */;
-		};
-		E35E27FA21976F3AA8D57C1828589756 /* PBXTargetDependency */ = {
+		2CEE33342FC37A138C0B5360BD6AF737 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = DaymailMailService;
-			target = 1DCD6DC416068AB3B2F8B43B1687BA8D /* DaymailMailService */;
-			targetProxy = 7A157A61E0C68E81EF9445BE31CFE18D /* PBXContainerItemProxy */;
+			target = 821863AEEF1720F4544AD1D7972715D8 /* DaymailMailService */;
+			targetProxy = C0F619FCB130703B3A9F47BBA32EFCC8 /* PBXContainerItemProxy */;
+		};
+		4D5EE449D971C87E7AD1C88A39B64CCB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Daymail;
+			target = C816CD283A3E4D45FD4CE41EFF5B7586 /* Daymail */;
+			targetProxy = 57B9E68485DE8FD4A75295111C029367 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		128D7EF5C0DA6401CF6C33951B733AEC /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = DaymailMailService.entitlements;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 15;
-				ENABLE_HARDENED_RUNTIME = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "DaymailMailService-Info.plist";
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.9.0;
-				PRODUCT_BUNDLE_IDENTIFIER = local.daymail.client.mailservice;
-				SDKROOT = macosx;
-				SKIP_INSTALL = YES;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Release;
-		};
-		17AB6CEEEB6005477E5F1094BB946E01 /* Release */ = {
+		205ABA35785F97D779FC8C2D8497CA4E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
@@ -601,12 +597,12 @@
 			};
 			name = Debug;
 		};
-		306D3370015BADAD357FF6D1EBB2CB74 /* Release */ = {
+		39CAEFC8E69B6F9FE727CBB360B24031 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = Daymail.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "Daymail-AdHoc.entitlements";
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -616,20 +612,21 @@
 				INFOPLIST_FILE = "Daymail-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.9.0;
+				MARKETING_VERSION = 0.10.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.daymail.client;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
-		376D15C1F44C69A19BD9DE41EA08469D /* Debug */ = {
+		63CF91654AC30B145C13F2E51BE7A3E8 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DaymailMailService.entitlements;
 				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 15;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -637,20 +634,20 @@
 				INFOPLIST_FILE = "DaymailMailService-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.9.0;
+				MARKETING_VERSION = 0.10.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.daymail.client.mailservice;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 6.0;
 			};
-			name = Debug;
+			name = Release;
 		};
-		818A447C90BBD8B03E6AD78ABCE91509 /* Debug */ = {
+		7ED142620498682191B30D7E71A070DF /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = Daymail.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "Daymail-AdHoc.entitlements";
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 15;
@@ -659,8 +656,20 @@
 				INFOPLIST_FILE = "Daymail-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.9.0;
+				MARKETING_VERSION = 0.10.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.daymail.client;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		ABD4A08D282F4837D5FEBB372751C7DF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.daymail.client.renderingtests;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 6.0;
 			};
@@ -727,14 +736,24 @@
 			};
 			name = Debug;
 		};
-		F66D48B15CB2BDB60381E0C2989E8536 /* Debug */ = {
+		D3414D838441425D6F377F7A33337B1D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = DaymailMailService.entitlements;
 				CODE_SIGN_IDENTITY = "-";
-				GENERATE_INFOPLIST_FILE = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 15;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "DaymailMailService-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				PRODUCT_BUNDLE_IDENTIFIER = local.daymail.client.renderingtests;
+				MARKETING_VERSION = 0.10.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.daymail.client.mailservice;
 				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
@@ -796,29 +815,20 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		304025B2BBE71D4F963FB156E855E68F /* Build configuration list for PBXNativeTarget "Daymail" */ = {
+		060371C4575A3933B9401FF3A14BCF42 /* Build configuration list for PBXNativeTarget "DaymailRenderingTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				306D3370015BADAD357FF6D1EBB2CB74 /* Release */,
-				818A447C90BBD8B03E6AD78ABCE91509 /* Debug */,
+				205ABA35785F97D779FC8C2D8497CA4E /* Release */,
+				ABD4A08D282F4837D5FEBB372751C7DF /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		4B9E885DE971895960206DFAEEB6E4E5 /* Build configuration list for PBXNativeTarget "DaymailRenderingTests" */ = {
+		2236C7462760063D9CA9F7CF93E3A41A /* Build configuration list for PBXNativeTarget "DaymailMailService" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				17AB6CEEEB6005477E5F1094BB946E01 /* Release */,
-				F66D48B15CB2BDB60381E0C2989E8536 /* Debug */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		62C347F30833A69273F8B25A3FE8371D /* Build configuration list for PBXNativeTarget "DaymailMailService" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				128D7EF5C0DA6401CF6C33951B733AEC /* Release */,
-				376D15C1F44C69A19BD9DE41EA08469D /* Debug */,
+				63CF91654AC30B145C13F2E51BE7A3E8 /* Release */,
+				D3414D838441425D6F377F7A33337B1D /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -828,6 +838,15 @@
 			buildConfigurations = (
 				23D0A4439BBE3247B1DD127FB985674C /* Release */,
 				23E5CCCA25CEC30AB4182509DB153AD4 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D27E57FCC73D1D22FEC34E2A2596FB9B /* Build configuration list for PBXNativeTarget "Daymail" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				39CAEFC8E69B6F9FE727CBB360B24031 /* Release */,
+				7ED142620498682191B30D7E71A070DF /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -850,30 +869,51 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		31A5208D48FCBEBEE9F3A834CF2477CB /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.11.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
-		078AA5E20786B3FAF5C2B5727C750969 /* DaymailBridge */ = {
+		1DBF737488B2F263393F4965A823B198 /* DaymailBridge */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DaymailBridge;
 		};
-		6A33742ED4775D0B7FAA7D6762A11CF4 /* DaymailAlertSupport */ = {
+		329ED22B9A66FF4C572749FC4213FAE8 /* DaymailAlertSupport */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DaymailAlertSupport;
 		};
-		7A77B3C48B76C494644CEF3B8943EE77 /* DaymailBridge */ = {
+		5102468F59EE616D41BF0538D816AC62 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 31A5208D48FCBEBEE9F3A834CF2477CB /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+		646510D995892306340A6C13804EF2C5 /* DaymailBridge */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DaymailBridge;
 		};
-		93C98A5308B7B6E2EB999BEC073C2AA2 /* DaymailAlertSupport */ = {
+		AC46139DDE7CC68E4525847BA0CB22A0 /* DaymailAlertSupport */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DaymailAlertSupport;
 		};
-		B9D498B544C8BD0DF40FA3ED5C80B0FB /* DaymailBridge */ = {
+		C601BCB45F522A57449628D2A6250770 /* DaymailBridge */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DaymailBridge;
 		};
-		C16C86418477E380F8576AA773FA8D54 /* DaymailAlertSupport */ = {
+		DEB02625A22EA3D8A17154700484296B /* DaymailAlertSupport */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DaymailAlertSupport;
+		};
+		F83A8D6D4849CC05C2CADDC7AA2018BC /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 31A5208D48FCBEBEE9F3A834CF2477CB /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

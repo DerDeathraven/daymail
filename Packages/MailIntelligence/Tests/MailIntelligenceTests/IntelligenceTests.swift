@@ -191,11 +191,13 @@ final class IntelligenceTests: XCTestCase {
       let codex = CodexStub([.success(remoteResult)])
       let (engine, api, _) = try harness(local: local, cloud: CloudStub(output: remoteResult), codex: codex)
       let settings = AISettings(mode: mode)
-      let first = try await engine.prepareMailSummary([mail], basePrompt: nil, settings: settings, apiKey: "test")
-      XCTAssertEqual(first, "Asks which interview date works.")
-      let second = try await engine.prepareMailSummary([mail], basePrompt: nil, settings: settings, apiKey: "test",
-                                                       authorizeCloud: { settings })
-      XCTAssertEqual(second, "Requests confirmation of the interview date.")
+      let first = try await engine.prepareMailSummaryWithSource([mail], basePrompt: nil, settings: settings, apiKey: "test")
+      XCTAssertEqual(first.text, "Asks which interview date works.")
+      XCTAssertEqual(first.source, .local)
+      let second = try await engine.prepareMailSummaryWithSource([mail], basePrompt: nil, settings: settings, apiKey: "test",
+                                                                 authorizeCloud: { settings })
+      XCTAssertEqual(second.text, "Requests confirmation of the interview date.")
+      XCTAssertEqual(second.source, mode == .hybrid ? .cloud : .codex)
       do {
         _ = try await engine.prepareMailSummary([mail], basePrompt: nil, settings: settings, apiKey: "test",
                                                 authorizeCloud: { nil })
@@ -259,6 +261,38 @@ final class IntelligenceTests: XCTestCase {
     let receipts = try await engine.cloudHistory()
     XCTAssertEqual(count, 0)
     XCTAssertTrue(receipts.isEmpty)
+  }
+
+  func testRewardSurveyWarningPrecedesEveryModelAndFilingMode() async throws {
+    let local = LocalStub([Self.certain])
+    let (engine, cloud, _) = try harness(local: local)
+    let offer = MessageEvidence(id: "reward", sender: "Brightfield Club <offers@school.example.org>",
+      subject: "A reward for your time", body: "Complete a survey to win a voucher.",
+      securitySignals: ["footer:placeholders", "dmarc:pass"], linkHosts: ["script.google.com"])
+    for mode in AIMode.allCases {
+      let result = await engine.triage(offer, settings: AISettings(mode: mode), apiKey: "synthetic",
+        ownerProvidedDestination: true, summaryBasePrompt: "We run customer surveys.")
+      XCTAssertEqual(result.risk, .scam)
+      XCTAssertEqual(result.source, .local)
+      XCTAssertFalse(result.hasOnlyRoutineFilingHold)
+    }
+    let calls = await local.prompts.count
+    let remoteCalls = await cloud.calls
+    XCTAssertEqual(calls, 0)
+    XCTAssertEqual(remoteCalls, 0)
+  }
+
+  func testModelReceivesOnlyRecognizedFooterEvidence() async throws {
+    let local = LocalStub([Self.certain])
+    let (engine, _, _) = try harness(local: local)
+    let mail = MessageEvidence(id: "survey", sender: "Publisher <news@publisher.example>",
+      subject: "Reader survey", body: "Please describe your experience with this month's magazine.",
+      securitySignals: ["footer:placeholders", "footer:untrusted-text"])
+    _ = await engine.triage(mail, settings: AISettings(mode: .localOnly), apiKey: nil)
+    let inputs = await local.inputs, prompts = await local.prompts
+    XCTAssertTrue(try XCTUnwrap(inputs.first).contains("footer:placeholders"))
+    XCTAssertFalse(try XCTUnwrap(inputs.first).contains("untrusted-text"))
+    XCTAssertTrue(try XCTUnwrap(prompts.first).contains("footer:placeholders"))
   }
 
   func testUncorroboratedModelScamIsHeldAndSpamRemainsDistinct() async throws {

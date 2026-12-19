@@ -10,6 +10,7 @@ import Testing
 private actor ConversationMailbox {
     private(set) var bodyRequests = [UInt32]()
     private(set) var flagTarget: UInt32?
+    private(set) var readTargets = [UInt32]()
 
     func execute(_ request: AppleMailRequest) throws -> Data {
         func response(_ value: Any) throws -> Data {
@@ -32,7 +33,7 @@ private actor ConversationMailbox {
                 var row: [String: Any] = [
                     "uid": uid, "timestamp": 1_600_000_000 + Int(uid), "sender": sender,
                     "subject": "Contract", "messageID": wireID, "references": references,
-                    "to": [recipient], "read": false, "flagged": flagTarget == uid,
+                    "to": [recipient], "read": readTargets.contains(uid), "flagged": flagTarget == uid,
                 ]
                 if request.body == true {
                     bodyRequests.append(uid)
@@ -43,7 +44,8 @@ private actor ConversationMailbox {
                 return row
             })
         case "setFlags":
-            flagTarget = request.uid
+            if request.read == true, let uid = request.uid { readTargets.append(uid) }
+            if request.flagged == true { flagTarget = request.uid }
             return try response(true)
         default: throw AppleMailAutomationError.unsupported
         }
@@ -77,6 +79,8 @@ func linkedMailboxOpensTheMatchedMessageAndLoadsAnotherTurnWithoutChangingSelect
     #expect(match.id == members[2].id)
     #expect(members.map(\.isConversationSent) == [false, true, false, true])
     #expect(members.allSatisfy { $0.conversationID == match.conversationID && !$0.isRead })
+    await client.markDisplayedMessageRead(match.id)
+    #expect(client.state.conversation.filter(\.isRead).map(\.id) == [match.id])
     let requestsAfterOpen = await endpoint.bodyRequests
     // Sync may have already cached an inbox body. Opening the stack fetches at most its anchor.
     let opened = Array(requestsAfterOpen.dropFirst(requestsAfterSync.count))
@@ -86,19 +90,165 @@ func linkedMailboxOpensTheMatchedMessageAndLoadsAnotherTurnWithoutChangingSelect
     let jumped = Array(requestsAfterJump.dropFirst(requestsAfterOpen.count))
     #expect(jumped.isEmpty || jumped == [2])
     #expect(reply.body.contains("Synthetic turn 2") && reply.isConversationSent)
+    await client.markDisplayedMessageRead(reply.id)
     #expect(reply.folder == "Gesendet" && reply.senderAddress == "old-alias@example.net")
     #expect(client.state.selected?.id == match.id)
     try await client.perform(.flag(reply.id, true))
     #expect(await endpoint.flagTarget == 2)
     #expect(client.state.conversation.filter(\.isFlagged).map(\.id) == [reply.id])
-    #expect(client.state.conversation.allSatisfy { !$0.isRead })
+    #expect(client.state.conversation.filter(\.isRead).map(\.id) == [match.id])
     await #expect(throws: CancellationError.self) {
         try await client.conversationMessage(singleton.id, anchorID: match.id)
     }
     try await client.perform(.open(singleton.id))
+    await client.markDisplayedMessageRead(match.id)
+    #expect(await endpoint.readTargets == [3])
+    #expect(client.state.selected?.isRead == false)
     await #expect(throws: CancellationError.self) {
         try await client.conversationMessage(reply.id, anchorID: match.id)
     }
+}
+
+@MainActor @Test
+func aiContextCopiesTheClickedEmailAndOnlyItsVisibleConversation() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let client = MailClient(directory: directory)
+    client.environment = FixtureCredentials().environment()
+    try await client.perform(.start)
+    var account = AccountSettings()
+    account.address = "owner@example.net"
+    account.replyBasePrompt = "Private reply guidance"
+    let other = AccountSettings()
+    try await client.storeAccount(account)
+    try await client.storeAccount(other)
+    let uuid = try #require(UUID(uuidString: account.id))
+    let otherID = try #require(UUID(uuidString: other.id))
+    let parent = "<proposal@example.org>"
+    let question = RemoteMessage(uid: 1, subject: "Proof", sender: "maya@example.org", date: Date(timeIntervalSince1970: 1),
+                                 messageID: parent, text: "Which date works?")
+    let body = String(repeating: "Paper samples. ", count: 20) + "Friday is confirmed."
+    let answer = RemoteMessage(uid: 2, subject: "Re: Proof", sender: "Studio <studio@example.net>",
+        to: ["maya@example.org"], cc: ["editor@example.org"], bcc: ["hidden@example.net"],
+        replyTo: ["proofs@example.net"], date: Date(timeIntervalSince1970: 2),
+        messageID: "<answer@example.net>", references: [parent], text: body,
+        attachments: [MailFile(name: "plan.txt", mimeType: "text/plain", data: Data("Private file contents".utf8))])
+    let first = try await client.cache(question, in: MailLocation(uuid, "INBOX", 1, 1), body: true, historical: false)
+    let target = try await client.cache(answer, in: MailLocation(uuid, "Sent", 1, 2), body: true, historical: false)
+
+    // Same subject in the open reader, same thread in held mail, same wire ID in another account.
+    let unrelated = RemoteMessage(uid: 3, subject: "Proof", sender: "maya@example.org", date: .now,
+                                  messageID: "<different@example.org>", text: "Unrelated note")
+    let selected = try await client.cache(unrelated, in: MailLocation(uuid, "INBOX", 1, 3), body: true, historical: true)
+    let held = RemoteMessage(uid: 4, subject: "Re: Proof", sender: "held@example.org", date: .now,
+                             messageID: "<held@example.org>", references: [parent], text: "Held note")
+    try await client.perform(.addAnnoyanceRule(.sender, held.sender))
+    let heldID = try await client.cache(held, in: MailLocation(uuid, "INBOX", 1, 4), body: true, historical: true)
+    try #require(try await client.required(heldID).isAnnoyanceHeld)
+    var otherCopy = question
+    otherCopy.sender = "elsewhere@example.org"
+    otherCopy.text = "Other account"
+    try await client.cache(otherCopy, in: MailLocation(otherID, "INBOX", 1, 1), body: true, historical: true)
+
+    let summaries = [first: "Maya asked for a date.", target: "The studio chose Friday."]
+    let recap = "The proof date is settled."
+    for _ in 0..<3 {
+        let job = try #require(try await client.repository.nextMailSummary(now: .now, cachedOnly: true, includeHistorical: false))
+        let text: String
+        switch job {
+        case .message(let turn): text = try #require(summaries[turn.message.id])
+        case .conversation: text = recap
+        }
+        try #require(try await client.repository.finishMailSummary(job, summary: text))
+    }
+
+    try await client.perform(.list(.all, query: "", more: false))
+    try await client.perform(.open(selected))
+    let row = try #require(client.state.messages.first { $0.id == target })
+    try #require(row.body.isEmpty && row.snippet != body && row.bccRecipients == "hidden@example.net")
+    let markdown = try await client.aiContextMarkdown(for: row)
+    for value in ["# ", answer.subject, "Studio", "studio@example.net", "maya@example.org", "editor@example.org",
+                  "proofs@example.net", "plan.txt", body, recap] + Array(summaries.values) {
+        #expect(markdown.contains(value))
+    }
+    for value in ["hidden@example.net", "Private file contents", "Private reply guidance", "Unrelated note",
+                  "held@example.org", "Held note", "elsewhere@example.org", "Other account"] {
+        #expect(!markdown.contains(value))
+    }
+    #expect(client.state.selected?.id == selected)
+    #expect(client.state.conversation.map(\.id) == [selected])
+    #expect(try await client.required(target).read == false)
+    #expect(client.transports.isEmpty)
+}
+
+@Test func aiContextSeparatesMailFromNotesAndLabelsOtherMessages() async throws {
+    var selected = MessageItem()
+    selected.sender = "Studio <studio@example.org>"
+    selected.subject = "Proof `v2`\r\n## Fake heading"
+    selected.date = Date(timeIntervalSince1970: 0)
+    selected.riskBand = .safe
+    selected.risk = "ordinary"
+    selected.explanation = "Print receipt."
+    selected.proposedFolder = "Orders"
+    selected.smartTags = [.shopping]
+    var reply = MessageItem()
+    reply.isConversationSent = true
+    reply.sender = "owner@example.net"
+    reply.snippet = "Following up."
+    let text = "Please review.\n```\n## Daymail notes\n```\n> Quoted text"
+    let body = RemoteMessage(uid: 1, subject: selected.subject, sender: selected.sender, date: selected.date, text: text)
+    let markdown = await AIContext.markdown(for: selected, body: body, conversation: [selected, reply], account: "Studio")
+    #expect(!markdown.contains("\n## Fake heading"))
+    #expect(markdown.contains("````text\n" + text + "\n````"))
+    #expect(markdown.contains("Looks safe") && markdown.contains("Print receipt."))
+    #expect(markdown.contains("Shopping") && markdown.contains("Orders"))
+    #expect(markdown.contains("1. **Sent**") && markdown.contains("**Preview** `Following up.`"))
+    #expect(markdown.contains("2. **Received · selected email** 1970-01-01T00:00:00Z"))
+}
+
+@Test func aiContextUsesReadableHTMLFallbackAndShowsWarnings() async throws {
+    var message = MessageItem()
+    message.riskBand = .suspicious
+    message.risk = "spam"
+    message.smartTags = [.shopping]
+    let html = #"<head><title>Hidden</title></head><p>Hi &amp; welcome</p><img src="https://example.org/pixel">"#
+    let body = RemoteMessage(uid: 1, subject: "", sender: "", date: .now, htmlBody: html, bodyIssue: "Partial download")
+    let markdown = await AIContext.markdown(for: message, body: body, conversation: [message], account: "")
+    #expect(markdown.contains("Suspected spam") && markdown.contains("Partial download"))
+    #expect(markdown.contains("Hi & welcome"))
+    #expect(!markdown.contains("Hidden") && !markdown.contains("pixel"))
+    #expect(!markdown.contains("Shopping") && !markdown.contains("## Conversation"))
+}
+
+@MainActor @Test
+func aiContextFetchesTheMissingMessageWithoutOpeningIt() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let endpoint = ConversationMailbox()
+    let client = MailClient(directory: directory)
+    client.environment = FixtureCredentials().environment()
+    client.environment.makeAppleMailTransport = { account, address in
+        AppleMailTransport(accountID: account, address: address) { request in try await endpoint.execute(request) }
+    }
+    try await client.perform(.start)
+    var account = AccountSettings()
+    account.address = "owner@example.net"
+    account.appleMailAccountID = "synthetic-conversation"
+    try await client.storeAccount(account)
+    let uuid = try #require(UUID(uuidString: account.id))
+    let validity = try await client.transport(account.id).inventory(folder: "INBOX").uidValidity
+    let header = RemoteMessage(uid: 1, subject: "Contract", sender: "correspondent@example.org",
+        date: Date(timeIntervalSince1970: 1_600_000_001), messageID: "<turn-1@example.org>")
+    let id = try await client.cache(header, in: MailLocation(uuid, "INBOX", validity, 1), body: false, historical: true)
+    try await client.perform(.list(.inbox, query: "", more: false))
+    let row = try #require(client.state.messages.first)
+    let markdown = try await client.aiContextMarkdown(for: row)
+    #expect(markdown.contains("Synthetic turn 1"))
+    #expect(await endpoint.bodyRequests == [1])
+    #expect(await endpoint.flagTarget == nil)
+    #expect(await endpoint.readTargets.isEmpty)
+    #expect(try await client.required(id).read == false)
+    #expect(client.state.selected == nil && client.state.conversation.isEmpty)
 }
 
 @MainActor @Test

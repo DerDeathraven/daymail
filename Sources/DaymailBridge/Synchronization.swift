@@ -69,6 +69,8 @@ extension MailClient {
     guard !entries.values.contains(where: { $0.draft.accountID == id && $0.phase != .done }) else {
       throw StoreError("Resolve the account’s outbox before removing it.")
     }
+    if dotGrants[id] != nil { try await revokeDotAccess(accountID: id) }
+    for draft in dotAccess.saved where draft.accountID == id { try await discardLocalDotDraft(draft.id) }
     for intent in try await pendingMoves(id) {
       try await repository.remove(bucket: intent.bucket, key: intent.message)
     }
@@ -262,6 +264,7 @@ extension MailClient {
         } while self.manualSyncRequested
         if self.state.syncFailure != nil { self.state.syncFailure = nil }
       } catch {
+        self.diagnose("Sync pass", error: error)
         self.state.syncFailure = error.localizedDescription
         throw error
       }
@@ -275,6 +278,7 @@ extension MailClient {
     alertDeliveryFailed = false
     let mailboxes = state.accounts
     let passStarted = Date()
+    diagnose("Sync pass", "\(manual ? "Manual" : "Background") · accounts=\(mailboxes.count)")
     var completed = 0
     state.syncProgress = "Checking inboxes · 0 of \(mailboxes.count)"
     // Each account can publish its newest headers as soon as its own transport responds.
@@ -311,7 +315,7 @@ extension MailClient {
         }
         setSyncIssue(nil, account: id, operation: "folders")
       } catch {
-        setSyncIssue(error.localizedDescription, account: id, operation: "folders")
+        setSyncIssue(error.localizedDescription, account: id, operation: "folders", cause: error)
         // A temporary folder-list error leaves the last known folders available offline.
       }
       // A verified, previously cached inbox snapshot is enough to hydrate incoming mail immediately.
@@ -340,16 +344,16 @@ extension MailClient {
           setSyncIssue(nil, account: id, operation: "headers/" + folder)
         } catch {
           headerBacklogs.remove(key)
-          setSyncIssue(folder + " · " + error.localizedDescription, account: id, operation: "headers/" + folder)
+          setSyncIssue(folder + " · " + error.localizedDescription, account: id, operation: "headers/" + folder, cause: error)
         }
       }
     }
-    for f in Array(flagIntents.values) {
+    for f in Array(flagIntents.values) where flagWrites[f.id] == nil {
       do {
         try await applyFlags(f)
         setSyncIssue(nil, account: f.location.account.uuidString, operation: "flags/" + f.id)
       } catch {
-        setSyncIssue(error.localizedDescription, account: f.location.account.uuidString, operation: "flags/" + f.id)
+        setSyncIssue(error.localizedDescription, account: f.location.account.uuidString, operation: "flags/" + f.id, cause: error)
       }
     }
     await flushDrafts()
@@ -362,6 +366,7 @@ extension MailClient {
     let background = environment.schedulesBackgroundWork
     Task { await self.processAnalysis(profileLimit: background ? 1 : 0, mailSummaryLimit: background ? 4 : 0) }
     if Set(accounts.keys) != Set(mailboxes.map(\.id)) { manualSyncRequested = true }
+    diagnose("Sync pass", "Finished · issues=\(syncIssues.count) · mailboxes with pending headers=\(headerBacklogs.count)")
     return lastProviderRequest.values.contains { $0 >= passStarted }
   }
 
@@ -375,7 +380,7 @@ extension MailClient {
         try await apple.requestNewMail()
         setSyncIssue(nil, account: id, operation: "check")
       } catch {
-        setSyncIssue(error.localizedDescription, account: id, operation: "check")
+        setSyncIssue(error.localizedDescription, account: id, operation: "check", cause: error)
       }
     }
     do {
@@ -394,11 +399,12 @@ extension MailClient {
       state.accountSync[id] = status
       await rememberInboxCheck(accountID: id, at: checked)
       setSyncIssue(nil, account: id, operation: "inbox")
+      diagnose("Inbox checked", "pending headers=\(inbox.remaining)", account: id)
       if !isAlertWorker { watchInbox(id) }
       return inbox
     } catch {
       headerBacklogs.remove(id + "/" + folder)
-      setSyncIssue(error.localizedDescription, account: id, operation: "inbox")
+      setSyncIssue(error.localizedDescription, account: id, operation: "inbox", cause: error)
       return nil
     }
   }
@@ -422,13 +428,26 @@ extension MailClient {
       try await repository.put(date, bucket: "inbox-check", key: accountID)
       setSyncIssue(nil, account: accountID, operation: "checkpoint")
     } catch {
-      setSyncIssue("The inbox was checked, but its check time could not be saved.", account: accountID, operation: "checkpoint")
+      setSyncIssue("The inbox was checked, but its check time could not be saved.", account: accountID, operation: "checkpoint", cause: error)
     }
   }
 
-  func setSyncIssue(_ issue: String?, account: String, operation: String) {
+  func setSyncIssue(_ issue: String?, account: String, operation: String, cause: Error? = nil) {
     let prefix = account + "/"
     let key = prefix + operation
+    guard issue != nil || syncIssues[key] != nil else { return }
+    // Operation keys can contain private folder names or message IDs. Keep only the stage and standard role.
+    let stage = String(operation.prefix { $0 != "/" })
+    var label = ["cache", "headers", "folders", "check", "inbox", "flags", "drafts", "move", "checkpoint", "alerts"].contains(stage) ? stage : "account"
+    if stage == "headers" || stage == "cache", let slash = operation.firstIndex(of: "/") {
+      let folder = String(operation[operation.index(after: slash)...])
+      label += " · " + diagnosticFolderRole(folder, account: account)
+    }
+    if issue != nil {
+      diagnose("Sync issue", label, account: account, error: cause, failed: true)
+    } else if syncIssues[key] != nil {
+      diagnose("Sync recovered", label, account: account)
+    }
     guard syncIssues[key] != issue else { return }
     syncIssues[key] = issue
     let visibleIssue = syncIssues.filter { $0.key.hasPrefix(prefix) }
@@ -436,6 +455,11 @@ extension MailClient {
     if state.accountSync[account]?.issue != visibleIssue {
       state.accountSync[account, default: .init()].issue = visibleIssue
     }
+  }
+
+  private func diagnosticFolderRole(_ folder: String, account: String) -> String {
+    let role = folderRole(folder, account: account)
+    return ["inbox", "sent", "drafts", "outbox", "archive", "trash", "junk"].contains(role) ? role : "other folder"
   }
 
   private func watchInbox(_ id: String) {
@@ -452,7 +476,9 @@ extension MailClient {
           await self?.backgroundSync()
           try await Task.sleep(for: .seconds(2))
         }
-      } catch { /* The timer re-establishes the watch after reconnect. */  }
+      } catch {
+        if !Task.isCancelled { self?.diagnose("Inbox watch", "Reconnect on next check", account: id, error: error) }
+      }
     }
   }
 
@@ -520,6 +546,12 @@ extension MailClient {
 
   private func syncHeaders(account: String, folder: String) async throws -> FolderSlice? {
     guard let uuid = UUID(uuidString: account) else { return nil }
+    let dotRole = folderRole(folder, account: account)
+    // Permission may be granted, revoked or replaced while provider calls are suspended.
+    // Only an inventory started under the current grant can establish its baseline or coverage.
+    let inventoryGrant = dotGrants[account]
+    var sameGrant: Bool { inventoryGrant != nil && dotGrants[account] == inventoryGrant }
+    if sameGrant { dotChecks[account]?[dotRole] = nil }
     let server = try transport(account)
     let linked = server is any IdentityCheckedMailTransport
     let inventory = try await server.inventory(folder: folder)
@@ -533,6 +565,10 @@ extension MailClient {
     }
     let plan = try await Self.planFolderSync(inventory, account: uuid, folder: folder, repository: repository,
       previous: markers[key], flagOffset: flagCursor[key] ?? 0, linked: linked, arrivalsOnly: isAlertWorker)
+    if dotRole == "inbox", let inventoryGrant, sameGrant {
+      try await repository.beginDotInventory(grant: inventoryGrant, folder: folder, validity: inventory.uidValidity,
+                                             highUID: inventory.uids.max() ?? 0)
+    }
     if markers[key]?.validity != inventory.uidValidity {
       markers[key] = ScopeMarker(validity: inventory.uidValidity, highUID: plan.baseline,
                                  linkedAt: linked ? Date() : nil)
@@ -555,17 +591,22 @@ extension MailClient {
         let historical = message.uid <= baseline || (markers[key]?.linkedAt.map { message.date < $0 } ?? false)
         let enqueue = !historical && alertMode() != nil && folderRole(folder, account: account) == "inbox"
         let id = try await cache(message, in: MailLocation(uuid, folder, inventory.uidValidity, message.uid),
-                                 body: false, historical: historical, enqueueAlert: enqueue)
+                                 body: false, historical: historical, enqueueAlert: enqueue,
+                                 freshInboxInventory: dotRole == "inbox" && !historical && sameGrant)
         if enqueue && alertMode() == .all { await deliverPendingAlert(id) }
       }
       // A vanished message may be absent from FETCH. A later complete inventory reconciles it.
       remaining -= messages.count
+      diagnose("Header import", "\(diagnosticFolderRole(folder, account: account)) · fetched=\(messages.count) · pending=\(remaining)", account: account)
       if remaining > 0 && !messages.isEmpty { headerBacklogs.insert(key) }
       else { headerBacklogs.remove(key) }
       if !isAlertWorker { try await list() }
     } else { headerBacklogs.remove(key) }
 
     flagCursor[key] = plan.nextOffset
+    if sameGrant, remaining == 0, dotRole == "inbox" || dotRole == "sent" {
+      dotChecks[account, default: [:]][dotRole] = Date()
+    }
     return FolderSlice(account: account, folder: folder, validity: inventory.uidValidity,
                        flags: plan.flags, remaining: remaining)
   }
@@ -577,7 +618,7 @@ extension MailClient {
       try await updateFlagsAndBodies(slice)
       setSyncIssue(nil, account: id, operation: "cache/" + folder)
     } catch {
-      setSyncIssue(folder + " · " + error.localizedDescription, account: id, operation: "cache/" + folder)
+      setSyncIssue(folder + " · " + error.localizedDescription, account: id, operation: "cache/" + folder, cause: error)
     }
   }
 
@@ -588,6 +629,10 @@ extension MailClient {
     let server = try transport(account)
     let linked = server is any IdentityCheckedMailTransport
     if !slice.flags.isEmpty {
+      // Folder maintenance runs one batch at a time. Ignore an older snapshot
+      // for just the messages changed while this batch was in flight.
+      flagChangesDuringRefresh = []
+      defer { flagChangesDuringRefresh = nil }
       for m in try await server.fetch(folder: folder, uidValidity: slice.validity, uids: slice.flags, includeBody: false) {
         let location = MailLocation(uuid, folder, slice.validity, m.uid)
         guard let r = try await repository.byLocation(location) else { continue }
@@ -606,7 +651,8 @@ extension MailClient {
             try await repository.enrichConversationHeaders(r.id, at: location, references: references,
                                                            draftFlag: m.isDraft)
           }
-          if r.read != m.isRead || r.flagged != m.isFlagged {
+          if flagChangesDuringRefresh?.contains(r.id) != true, flagIntents[r.id] == nil,
+             r.read != m.isRead || r.flagged != m.isFlagged {
             try await repository.updateFlags(r.id, read: m.isRead, flagged: m.isFlagged)
           }
         }
@@ -628,18 +674,55 @@ extension MailClient {
       try Task.checkCancellation()
       if manualSyncRequested { break }
       guard let record = try await repository.byLocation(MailLocation(uuid, folder, slice.validity, uid)) else { continue }
-      do { _ = try await hydrate(record) }
+      do { try await cacheMissingBody(record, from: server) }
       catch is CancellationError { throw CancellationError() }
       catch {
+        diagnose("Body fetch", "Deferred for retry", account: account, item: record.id, error: error)
         try await repository.deferArchive(record.id, until: Date().addingTimeInterval(15 * 60))
         hadFailure = true
       }
     }
     if hadFailure { throw StoreError("A message could not be cached and will be retried.") }
   }
+
+  // Only passive sync may discover a replacement. Opening, replying or acting on an
+  // existing local ID must still fail if Mail now has a different message there.
+  private func cacheMissingBody(_ record: IndexedMessage, from server: any MailTransport) async throws {
+    do { _ = try await hydrate(record) }
+    catch let error as MailTransportError {
+      switch error {
+      case .staleMailbox, .missingMessage: break
+      default: throw error
+      }
+      guard let checked = server as? any IdentityCheckedMailTransport else { throw error }
+      let location = record.location
+      let account = location.account.uuidString
+      try Task.checkCancellation()
+      guard let header = try await checked.fetch(folder: location.folder, uidValidity: location.validity,
+                                                 uids: [location.uid], includeBody: false).first else {
+        // A move or deletion can race the download. Only the next full inventory can remove the row.
+        diagnose("Body fetch", "Message absent on recheck", account: account, item: record.id)
+        return
+      }
+      let identity = AppleMailMessageIdentity(messageID: header.messageID, subject: header.subject,
+                                               sender: header.sender, date: header.date)
+      guard try identity != appleIdentity(record) else { throw error }
+      let body = try await checked.fetch(folder: location.folder, uidValidity: location.validity,
+                                         uid: location.uid, includeBody: true, expecting: identity)
+      try Task.checkCancellation()
+      guard try await !hasPendingMove(account, folder: location.folder),
+            let current = try await repository.byLocation(location), current.id == record.id,
+            !current.complete, !operationIDs.contains(record.id) else { return }
+      // As in the flag refresh, a reused Mail record gets a new local ID and no arrival alert.
+      try await repository.forgetMessage(record.id, at: location)
+      _ = try await cache(body, in: location, body: true, historical: true)
+      diagnose("Body fetch", "Refreshed changed header", account: account)
+    }
+  }
+
   @discardableResult func cache(
     _ m: RemoteMessage, in location: MailLocation, body: Bool, historical: Bool, id: String = UUID().uuidString,
-    enqueueAlert: Bool = false
+    enqueueAlert: Bool = false, freshInboxInventory: Bool = false
   ) async throws -> String {
     var header = MailHeader(
       to: m.to, cc: m.cc, replyTo: m.replyTo, messageID: m.messageID, references: m.references)
@@ -655,6 +738,7 @@ extension MailClient {
       snippet: String(m.text.prefix(200)), thread: thread, read: m.isRead, flagged: m.isFlagged,
       historical: historical, complete: body, header: try JSONEncoder().encode(header))
     record.archiveExcluded = excludesArchive(location.folder, account: location.account.uuidString)
+    record.freshInboxInventory = freshInboxInventory
     record.isConversationSent = role == "sent"
     record.conversationDraftFlag = m.isDraft
     record.isConversationDraft = ["drafts", "outbox"].contains(role) || m.isDraft == true

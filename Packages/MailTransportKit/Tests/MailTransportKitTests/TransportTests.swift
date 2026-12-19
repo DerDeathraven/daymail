@@ -252,6 +252,34 @@ func smtpAndIMAPRoundTrip() async throws {
 }
 #endif
 
+@Test func placeholderFooterRequiresUnlinkedControlsAndASeparateWebLink() {
+    let action = #"<a href="https://forms.example.org/start"><b>Take the survey</b></a>"#
+    let footer = """
+        <a href="#">Impressum</a> | <a href='#'><span>Datenschutz</span></a>
+        <a href=" # ">Abmelden</a>
+        """
+    func signals(_ html: String?) -> [String] {
+        RemoteMessage(uid: 1, subject: "Survey", sender: "shop@example.net", date: Date(),
+                      text: "Privacy policy | Unsubscribe", htmlBody: html).securitySignals
+    }
+    for labels in [footer, "<p>Privacy policy | Unsubscribe</p>",
+                   "<a>Privacy</a> <a href=''>UNSUBSCRIBE</a>"] {
+        #expect(signals(action + labels) == ["footer:placeholders"])
+    }
+    let image = #"<a href="https://forms.example.org/start"><img alt="Survey"></a>"#
+    #expect(signals(image + "<p>Impressum - Datenschutz, Abmelden</p>") == ["footer:placeholders"])
+    for html in [footer, action + "<p>Abmelden</p>", action + "<blockquote>" + footer + "</blockquote>",
+                 action + footer + "<a href='/settings'><span>Abmelden</span></a>",
+                 action + "<!--" + footer + "-->", action + "<div hidden>" + footer + "</div>",
+                 action + "<a href='#privacy'>Privacy</a> <a href='mailto:list@example.org'>Unsubscribe</a>",
+                 action + "<a href='/legal'>Impressum</a> <a href='https://list.example.org/end'>Abmelden</a>",
+                 action + "<p>How to unsubscribe from a newsletter</p><p>Privacy</p>",
+                 action + String(repeating: " ", count: 256 * 1024) + footer] {
+        #expect(signals(html).isEmpty)
+    }
+    #expect(signals(nil).isEmpty)
+}
+
 @Test func spoofedAuthEvidenceIsIgnoredWithoutProviderTrust() throws {
     let source = """
     From: sender@example.org

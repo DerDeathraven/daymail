@@ -155,6 +155,67 @@ import Testing
 }
 
 @MainActor
+@Test func previouslySafeSurveyIsRecheckedFromCachedHTMLOnOpenAndInBackground() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  func makeClient() -> MailClient {
+    let c = MailClient(directory: directory)
+    c.environment = FixtureCredentials().environment()
+    return c
+  }
+  let original = makeClient()
+  try await original.perform(.start)
+  let account = UUID(), previous = "triage-v2-synthetic"
+  let invitation = "An unserer Umfrage teilnehmen und einen Gutschein gewinnen."
+  let html = """
+    <p>Nordstern</p><a href="https://forms.example.org/start">\(invitation)</a>
+    <a href="#">Impressum</a> | <a href="#">Datenschutz</a> | <a href="#">Abmelden</a>
+    """
+  let old = Data(#"{"result":{"version":1,"risk":"ordinary","importance":"normal","actionNeeded":false,"category":"Personal","explanation":"Routine promotion.","reviewReasons":["This routine classification needs review before filing."],"source":"local","processingComplete":true},"correction":{"attention":false,"review":false}}"#.utf8)
+  func seed(_ uid: UInt32, from: String, expected: RiskBand?) async throws -> String {
+    let mail = RemoteMessage(uid: uid, subject: "Bonus", sender: "Nordstern Vorteilsclub <\(from)>",
+                             date: Date(), text: invitation, htmlBody: html)
+    let id = try await original.cache(mail, in: MailLocation(account, "INBOX", 1, uid),
+                                      body: true, historical: true)
+    #expect(try await original.required(id).riskBand == expected)
+    try await original.repository.analyze(id, result: old, attention: false, review: false, riskBand: .safe,
+                                          smartTags: [.newsletter], revision: previous)
+    return id
+  }
+  let opened = try await seed(1, from: "123456789012ab@campus.example.net", expected: .scam)
+  let scanned = try await seed(2, from: "survey@campus.example.net", expected: .scam)
+  let aligned = try await seed(3, from: "survey@mail.nordstern.de", expected: nil)
+  var db: OpaquePointer?
+  try #require(sqlite3_open_v2(directory.appending(path: "Mail.sqlite").path, &db,
+                               SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+  let reset = sqlite3_exec(db, "UPDATE messages SET risk_policy_version=3", nil, nil, nil)
+  sqlite3_close(db)
+  try #require(reset == SQLITE_OK)
+
+  let client = makeClient()
+  try await client.perform(.start)
+  #expect(!client.state.modelInstalled)
+  #expect(try await client.repository.page(filter: .risk(.safe)).isEmpty)
+  try await client.perform(.open(opened))
+  let selected = try #require(client.state.selected)
+  #expect(selected.riskBand == .scam && selected.smartTags.isEmpty)
+  #expect(selected.explanation.contains("unsubscribe") && selected.explanation.contains("digits"))
+  #expect(!selected.explanation.contains("Routine promotion"))
+  #expect(try await client.required(scanned).needsRiskBackfill)
+  try await client.backfillCachedRisk()
+  #expect(try await client.repository.page(filter: .risk(.safe)).map(\.id) == [aligned])
+  #expect(try await client.repository.page(filter: .tag(.newsletter)).map(\.id) == [aligned])
+  #expect(try await client.required(aligned).analysis == old)
+  for id in [opened, scanned] {
+    let row = try await client.required(id)
+    #expect(row.riskBand == .scam && !row.needsRiskBackfill && row.smartTags.isEmpty)
+    #expect(row.analysisRevision == previous && client.assessment(row).correction?.review == false)
+    #expect(!row.read && !row.flagged && !row.review && !row.attention && row.location.folder == "INBOX")
+  }
+  #expect(client.events.isEmpty && client.state.cloudPayloads.isEmpty && client.transports.isEmpty)
+}
+
+@MainActor
 @Test func previouslySafeBillingImpersonationLeavesSafeAndTaggedViewsOnUpgrade() async throws {
   let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }

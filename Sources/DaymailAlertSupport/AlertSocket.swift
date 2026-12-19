@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 import Security
@@ -113,22 +114,82 @@ enum AlertSocket {
         return try JSONDecoder().decode(type, from: data(count: size))
     }
 
-    static func exchange(_ command: AlertServiceCommand, worker: Bool) throws -> AlertServiceReply {
+    static func connect(worker: Bool, timeout: Int) throws -> Int32 {
         try verifyDirectory()
         let fd = try makeSocket()
-        defer { Darwin.close(fd) }
+        do {
+            configure(fd, timeout: timeout)
+            guard try withAddress(worker: worker, { Darwin.connect(fd, $0, $1) }) == 0 else { throw unavailable }
+            return fd
+        } catch {
+            Darwin.close(fd)
+            throw error
+        }
+    }
+
+    static func peerPID(_ fd: Int32) -> pid_t? {
+        var uid: uid_t = 0, gid: gid_t = 0, pid: pid_t = 0
+        var size = socklen_t(MemoryLayout.size(ofValue: pid))
+        guard getpeereid(fd, &uid, &gid) == 0, uid == getuid(),
+              getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0, pid > 0 else { return nil }
+        return pid
+    }
+
+    static func exchange(_ command: AlertServiceCommand, worker: Bool) throws -> AlertServiceReply {
         let needsUser: Bool
         switch command {
         case .authorize, .preflight: needsUser = true
         default: needsUser = false
         }
-        configure(fd, timeout: needsUser || worker ? 120 : 8)
-        guard try withAddress(worker: worker, { Darwin.connect(fd, $0, $1) }) == 0 else { throw unavailable }
+        let fd = try connect(worker: worker, timeout: needsUser || worker ? 120 : 8)
+        defer { Darwin.close(fd) }
         try verifyPeer(fd, allowedBundles: [MailAlertService.helperApplication])
         try write(command, to: fd)
         let reply = try read(AlertServiceReply.self, from: fd, limit: worker ? maxPreviewBytes : maxCommandBytes)
         if let message = reply.error { throw AlertServiceError(message) }
         return reply
+    }
+}
+
+extension MailAlertService {
+    /// Retire the helper inside the bundle that Sparkle is about to replace.
+    /// Keep its login registration and leave other installations and stores alone.
+    @MainActor public static func stopForAppUpdate() {
+        guard !isolated, let fd = try? AlertSocket.connect(worker: false, timeout: 1) else { return }
+        defer { Darwin.close(fd) }
+        guard (try? AlertSocket.verifyPeer(fd, allowedBundles: [helperApplication])) != nil,
+              let pid = AlertSocket.peerPID(fd), let service = NSRunningApplication(processIdentifier: pid),
+              service.bundleIdentifier == id else { return }
+        service.terminate()
+    }
+
+    /// Older installations don't watch the foreground claim. Only consider the
+    /// helper actually listening for this store. Never exchange mail across bundles.
+    public static func otherInstallationService(requireWorker: Bool) async -> NSRunningApplication? {
+        await Task.detached { () -> NSRunningApplication? in
+            guard let fd = try? AlertSocket.connect(worker: false, timeout: 1) else { return nil }
+            defer { Darwin.close(fd) }
+            guard let pid = AlertSocket.peerPID(fd), let service = NSRunningApplication(processIdentifier: pid),
+                  service.bundleIdentifier == id,
+                  let bundle = service.bundleURL?.resolvingSymlinksInPath().standardizedFileURL,
+                  bundle.path != helperApplication.resolvingSymlinksInPath().standardizedFileURL.path,
+                  bundle.path.hasSuffix("/Contents/Library/LoginItems/DaymailMailService.app") else { return nil }
+            if requireWorker {
+                // Rebuilding can replace the supervisor on disk. Verify the live
+                // worker that owns this library and require its exact parent.
+                guard let worker = try? AlertSocket.connect(worker: true, timeout: 1) else { return nil }
+                defer { Darwin.close(worker) }
+                var info = proc_bsdshortinfo()
+                let length = Int32(MemoryLayout.size(ofValue: info))
+                guard let child = AlertSocket.peerPID(worker),
+                      (try? AlertSocket.verifyPeer(worker, allowedBundles: [bundle])) != nil,
+                      proc_pidinfo(child, PROC_PIDT_SHORTBSDINFO, 0, &info, length) == length,
+                      info.pbsi_ppid == pid else { return nil }
+            } else {
+                guard (try? AlertSocket.verifyPeer(fd, allowedBundles: [bundle])) != nil else { return nil }
+            }
+            return service
+        }.value
     }
 }
 

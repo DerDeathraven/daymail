@@ -98,7 +98,8 @@
       "body": [
         "The owner wanted to reuse current sign-ins without entering provider credentials again. Daymail uses Apple Mail as the authenticated mail client for selected accounts. A bundled, fixed automation script receives structured input. Account discovery reads identifiers, names and aliases after an explicit request. Mail for another account is outside the chosen mailbox’s operations.",
         "Mail exposes local record numbers and assigns its own outgoing internet message IDs. Daymail verifies envelopes before mutations, keeps editable drafts locally, and leaves uncertain submissions for review. Apple handles provider authentication and Sent filing. The direct IMAP/SMTP adapter continues to support independent connections on macOS and defines the protocol reference for future ports.",
-        "Read the count of inline attachments and use indexed references to remove inherited attachments. Asking Mail for the whole collection can return null or an Apple event error. Allow trailing spaces or line breaks added by Mail during body verification. Mobile adapters must verify the edited text, recipients and attachment selection before handing off a reply."
+        "Read the count of inline attachments and use indexed references to remove inherited attachments. Asking Mail for the whole collection can return null or an Apple event error. Allow trailing spaces or line breaks added by Mail during body verification. Mobile adapters must verify the edited text, recipients and attachment selection before handing off a reply.",
+        "Apple Mail can reject a lookup by name even when it lists the folder. Resolve each path component through the listed reference, recheck its unique name and verify the account. If Mail reports a missing object while listing message IDs, require zero counts around a successful empty query before accepting an empty inventory. Permission failures and conflicting results remain errors."
       ],
       "files": [
         "Packages/MailTransportKit/Sources/MailTransportKit/AppleMailTransport.swift",
@@ -116,13 +117,15 @@
         "A red warning requires a request to act and corroborating sender, link or trusted authentication evidence. An AI prediction alone can raise an amber warning. Preserve the observed domains in the explanation so the reader can check the reasoning. The risk band and importance are independent, so an ordinary high-priority message can still appear in Needs Attention.",
         "Spotify identifies payment-detail requests as a phishing indicator in its published guidance at https://support.spotify.com/us/article/spotify-email-legit/. A first-party Spotify claim from an unrelated domain combined with an authored payment-update request supplies both identity and action evidence. A link or authentication result is optional for this finding. Keep ordinary merchant receipts, forwarded warnings and quoted examples distinct from first-party demands. A matching domain alone cannot establish that a message is genuine.",
         "A trial change to the general billing prompt also caused the pinned model to flag a legitimate urgent repair appointment. The targeted sender check corrected the billing examples while the established model instructions retained the ordinary, high-priority repair verdict.",
-        "Cache the risk band separately from the detailed result and filter in SQLite before selecting a page. Older records start without a band. Resume policy checks from durable progress and update only records whose previous assessment still matches. Mobile clients should preserve these rules so that incomplete work never makes a message look safe."
+        "Cache the risk band separately from the detailed result and filter in SQLite before selecting a page. Older records start without a band. Resume policy checks from durable progress and update only records whose previous assessment still matches. Mobile clients should preserve these rules so that incomplete work never makes a message look safe.",
+        "A plausible promotion on a familiar form host can still misrepresent its sender. Compare the claimed name with the registrable domain, ignoring misleading subdomains. A mailbox name with at least ten digits making up at least two thirds of its characters adds evidence only in context. The footer:placeholders signal requires a web link alongside destinationless unsubscribe and legal or privacy labels in the original HTML. Plain-text mail cannot establish whether a link was clickable. Preserve these distinctions and the model-independent warning on mobile."
       ],
       "files": [
         "README.md",
         "Packages/MailIntelligence/Sources/MailIntelligence/SenderRiskPolicy.swift",
         "Packages/MailStore/Sources/MailStore/MessageStore.swift",
-        "docs/contracts/triage-v1.json"
+        "docs/contracts/triage-v1.json",
+        "Packages/MailTransportKit/Sources/MailTransportKit/SecurityEvidence.swift"
       ]
     },
     {
@@ -179,7 +182,8 @@
         "A large first import could delay later accounts for an entire session. Run inbox checks independently, publish the newest available headers and rotate smaller batches of folder, flag and body work. Bound the database query as well as the transport request. A partial batch can add headers, while only a complete inventory can establish that a cached message is gone.",
         "Apple Mail maintains its own provider connection. Daymail explicitly asks it to check a linked account, limits automatic requests and follows up to observe asynchronous arrivals. A successful read of the local Mail inbox can coexist with a provider request error. Record the last successful check separately and show those two facts together.",
         "Routine work and brief requests made the sidebar appear perpetually busy. Reserve the changing footer label for a slower Get Mail request or an error. Keep it on one line and put account and import progress in the details the user opens.",
-        "An inbox notification can arrive soon after a scheduled check. Check the inbox on each pass and track when each secondary folder was last checked, so a burst of arrivals can skip recently visited folders. Manual requests, pending header imports and a targeted Sent refresh can revisit those folders immediately."
+        "An inbox notification can arrive soon after a scheduled check. Check the inbox on each pass and track when each secondary folder was last checked, so a burst of arrivals can skip recently visited folders. Manual requests, pending header imports and a targeted Sent refresh can revisit those folders immediately.",
+        "A cached header can disagree with the current message at the same local number. During a background download, read that header separately and verify the replacement body against it before assigning a new local ID. Preserve the old row on a second mismatch. On every platform, keep user actions bound to the identity they started with and require a complete inventory to confirm deletions."
       ],
       "files": [
         "Sources/DaymailBridge/Synchronization.swift",
@@ -386,14 +390,20 @@
       "status": "Accepted",
       "title": "Publish each verified disk image as a GitHub Release",
       "body": [
-        "GitHub Actions artifacts expire and require a GitHub login. A release asset supports anonymous downloads and keeps the same latest-release URL when its filename stays Daymail.dmg. Make a new release visible only when the image and checksum are ready so a failed run leaves the previous download available.",
+        "GitHub Actions artifacts expire and require a GitHub login. A release asset supports anonymous downloads and keeps the same latest-release URL when its filename stays Daymail.dmg. Make a new release visible only when the image, checksum and signed update feed are ready so a failed run leaves the previous download available.",
         "Package from a staged copy of the app. Retain the notices for bundled dependencies and use an installed Chrome for newsletter preference pages. The public source starts with a reviewed snapshot so local repository history and private development files stay on the development machine.",
-        "Publish clearly labeled previews while Developer ID signing is being set up. The same download URL can later serve a notarized build. When signing is enabled, a signing or notarization failure stops publication."
+        "Publish clearly labeled previews while Developer ID signing is being set up. The same download URL can later serve a notarized build. When signing is enabled, a signing or notarization failure stops publication.",
+        "Use Sparkle in the foreground Mac app. The JLCD website already follows the latest GitHub release. Publish appcast.xml alongside the same disk image so a second server cannot drift out of sync. Each feed names one exact tag. Include the run and attempt in the build number so a retry can deliver a newer build.",
+        "Pin the Daymail update key, require a signed feed for this bundle identifier and verify the download before extraction. Keep the signing secret in the daymail-release environment so only main can use it. Sign the finished image after stapling. A missing signature or a key mismatch stops publication for either channel. Only the ad-hoc app needs a library validation exception to load Sparkle without a team identity.",
+        "Let the owner finish a draft before installation. Stop only the authenticated helper for this installation and leave its login approval intact. Mobile clients should use the platform update service and protect unfinished work and account privacy."
       ],
       "files": [
         "docs/distribution.md",
         "docs/public-source.md",
-        "scripts/package-dmg.sh"
+        "scripts/package-dmg.sh",
+        "Daymail-Info.plist",
+        ".github/workflows/daymail-dmg.yml",
+        "scripts/release/appcast.sh"
       ]
     },
     {
@@ -451,12 +461,16 @@
       "body": [
         "A fresh inbox header can arrive long before its safety and importance assessment. Offer immediate inbox alerts and a separate important-only mode. Resolve a notification by its local account and message identity so another reply or a folder move does not change what opens.",
         "Use a per-user background item for after-Quit checks. Give one process at a time ownership of the mail store. The service handles notification authorization and delivery. Keep sending, automatic filing and archive maintenance in the main app.",
+        "Spotlight may open a different installation from the one that started the worker. Signal foreground priority with a separate lock in that library. The old service closes its worker pipe and leaves the listener to the new installation. Only the original store lock permits opening mail. Keep all mail requests restricted to the matching signed app and helper.",
+        "For older helpers, request a normal quit only from the same user’s service on that library’s socket. While the library is busy, verify the worker’s signature and its parent. Once the app owns the library, verify the service itself before replacing an idle listener. Never terminate a foreground app or delete a lock file to gain access.",
         "Foundation reserves the running app’s bundle identifier for its standard defaults. Use those defaults in the main app and open that domain by name from the helper. Give each fixture mailbox its own named suite so that its notification settings remain isolated.",
         "A floating AppKit panel lets the reader glance at an email in the current Space and choose when to open Daymail. Reuse the same message body and local risk checks as the full reader."
       ],
       "files": [
         "Sources/DaymailBridge/MailAlerts.swift",
         "Sources/DaymailAlertSupport/MailAlertService.swift",
+        "Sources/DaymailAlertSupport/AlertSocket.swift",
+        "Sources/DaymailMailService/DaymailMailService.swift",
         "Sources/Daymail/NotificationPreview.swift"
       ]
     },
@@ -466,7 +480,8 @@
       "title": "Give accounts direct access to today’s unread mail and review filing suggestions together",
       "body": [
         "All Inboxes opens first because the owner checks individual accounts daily. Keep each account’s folders behind its disclosure control and remember which secondary groups the owner expands.",
-        "Count visible unread inbox messages using local day boundaries. Apply the same predicate before grouping and paging so a newer read reply cannot hide a matching email. Reading preserves its flag.",
+        "Count visible unread inbox messages using local day boundaries. Apply the same predicate before grouping and paging so a newer read reply cannot hide a matching email. ADR-037 covers read status when opening an email.",
+        "Keep the space for a single preview line when only the header is available. This keeps the next day heading in place when the body arrives. Let sender warnings use their full height on Mac and mobile.",
         "Group existing folder suggestions by the fields of an exact filing rule. A review links to the originating email and the account’s saved rules. Only a saved, explicitly approved rule can qualify for automatic filing with the account enabled and the existing safeguards satisfied."
       ],
       "files": [
@@ -487,6 +502,93 @@
         "Sources/Daymail/Reader.swift",
         "Sources/Daymail/SenderProfile.swift",
         "Sources/Daymail/PhonebookContextView.swift"
+      ]
+    },
+    {
+      "id": "ADR-033",
+      "status": "Accepted",
+      "title": "Keep operational diagnostics local for 48 hours",
+      "body": [
+        "Use a separate SQLite journal so startup failures can be recorded even when the mailbox cannot open. Serialize writes off the UI thread and let the app and mail service share the journal across handoffs.",
+        "Use fixed operation names, counts, short local identifiers and controlled error reasons. Omit provider output and user text. A mobile port must preserve these limits, the rolling expiry, and access to recent failures after restarting."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/DiagnosticJournal.swift",
+        "Sources/DaymailBridge/Diagnostics.swift"
+      ]
+    },
+    {
+      "id": "ADR-034",
+      "status": "Accepted",
+      "title": "Publish a narrow local feed from existing mailbox transactions",
+      "body": [
+        "A message date cursor loses late assessments and replies. A native notification queue omits accounts with alerts off. Store a per-grant sequence of opaque changes and resolve each page against current visibility. Skip superseded revisions. Expired cursors require explicit recovery. Preserve the existing sync, inference and classification policies.",
+        "The macOS process checks the local peer and the grant. The stdio adapter exposes one operation per key. A constrained summary requires local triage and recap evidence. Mail and model output cannot grant authority. The selected brief and draft proposal use distinct short-lived keys. A separate local document collection avoids automatic draft upload.",
+        "A consumer must recheck a candidate against fresh inbox and Sent coverage, explicit alert ownership and durable receipts. With uncertain overlap or a missing source it stays silent. The synthetic clients exercise these boundaries. Mobile ports must preserve them using platform-specific secure transport and storage.",
+        "Bind each inventory to the grant active when it started. Recheck that grant before recording its baseline, enrolling arrivals or reporting coverage. This allows approval during sync and prevents an older check from covering a replacement key. Mobile clients must preserve the same ordering."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/DotFeed.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Sources/DaymailBridge/MailSummaries.swift",
+        "Sources/DaymailBridge/Synchronization.swift",
+        "Sources/DaymailBridge/DotListener.swift",
+        "scripts/assistant-access/daymail_mcp.py",
+        "scripts/assistant-access/poll.py"
+      ]
+    },
+    {
+      "id": "ADR-035",
+      "status": "Accepted",
+      "title": "Build clipboard context from the email the owner chooses",
+      "body": [
+        "A mailbox row can contain only a preview, and the reader may be showing a different email. Resolve the message behind the menu, load its plain text and use the reader’s conversation membership. Reuse summaries and previews for other messages to avoid downloading the entire thread.",
+        "Treat email and derived notes as untrusted reference material. Separate the message body from Daymail’s notes with a Markdown code block. Omit Bcc fields, attachment contents, local paths, private prompts, contact history outside the thread and unsent reply suggestions.",
+        "Copying to the clipboard needs no AI request or Assistant Access grant. The owner chooses where to paste.",
+        "A mobile client must require an explicit copy action, preserve the chosen message and keep each account’s held mail separate from ordinary mail."
+      ],
+      "files": [
+        "Sources/Daymail/Desk.swift",
+        "Sources/DaymailBridge/AIContext.swift",
+        "Sources/DaymailBridge/Reading.swift",
+        "Packages/MailStore/Sources/MailStore/MailSummaries.swift"
+      ]
+    },
+    {
+      "id": "ADR-036",
+      "status": "Accepted",
+      "title": "Share only reviewed counts for one account analysis",
+      "body": [
+        "Local counting discards mail text before inference. Fixed topic and writing labels reduce exposure to identifying text and instructions embedded in mail. A provider can produce more nuanced prose, but it can see only the patterns the counters recognize. Rare combinations and language distributions can still reveal identity or business activity. Local inference gives up some writing quality for privacy.",
+        "Show the data and recipient before each request. Require a fresh confirmation for a retry or a changed provider. Refuse missing evidence, serialization failure, revoked authorization and invalid output. Never send the saved result as part of a later provider request. Keep profile receipts free of input and output text.",
+        "Raw mail would preserve context at the cost of disclosing correspondents, secrets and quoted history. There is no raw mode. Any future excerpt option would need local minimization and redaction, a precise per-run payload and usage preview, explicit consent and a hard stop when redaction cannot be verified. Automated redaction cannot promise anonymity.",
+        "On mobile, keep these same boundaries and show the actual applied text. The synthetic tests exercise consent, account isolation and the distinct local prompt paths."
+      ],
+      "files": [
+        "Packages/MailStore/Sources/MailStore/ProfileScan.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/ProfilePatterns.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/Privacy.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/IntelligenceEngine.swift",
+        "Sources/DaymailBridge/AccountProfiles.swift",
+        "Tests/DaymailBridgeTests/AccountProfileTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "ADR-037",
+      "status": "Accepted",
+      "title": "Mark the selected message as read when it appears in the full reader",
+      "body": [
+        "Daymail also loads bodies for previews, conversation cards, search and background analysis. Use the full reader’s first display of the selected email to update the read flag. Refreshes must respect a later Mark as Unread.",
+        "Save the change on the device before updating the mailbox. Retry pending changes after a connection failure. Keep writes in order for each email and ignore older download results that could undo the change. A later sync can still pick up changes from another device.",
+        "On Mac and mobile, keep the email open when it leaves the unread list. A different unread reply in the same conversation needs its own selection."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/Workspace.swift",
+        "Sources/DaymailBridge/Actions.swift",
+        "Sources/DaymailBridge/Synchronization.swift",
+        "Packages/MailStore/Sources/MailStore/MessageStore.swift"
       ]
     }
   ]

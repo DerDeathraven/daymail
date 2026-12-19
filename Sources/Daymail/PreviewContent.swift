@@ -200,19 +200,6 @@ extension TriageBand {
     }
 }
 
-extension MessageItem {
-    var riskLabel: String {
-        switch riskBand {
-        case .safe: "Looks safe"
-        case .suspicious: risk == "spam" ? "Suspected spam" : "Suspicious"
-        case .scam: "Obvious scam"
-        case nil: requiresReview || !analysisSource.isEmpty ? "Needs review" : "Awaiting analysis"
-        }
-    }
-
-    var hasRiskWarning: Bool { riskBand == .scam || riskBand == .suspicious }
-}
-
 struct MailRiskIcon: View {
     let message: MessageItem
 

@@ -911,6 +911,209 @@
         "Daymail.xcodeproj/project.pbxproj",
         ".github/workflows/daymail-dmg.yml"
       ]
+    },
+    {
+      "id": "HIST-057",
+      "status": "2026-12-12",
+      "title": "Keep two days of local diagnostics",
+      "body": [
+        "Sync issues can clear on the next pass and a failed reply can disappear when the editor closes. The new diagnostic log keeps the operation, outcome and time across restarts. Settings can filter errors and copy displayed entries.",
+        "Synthetic tests cover the 48-hour boundary, simultaneous writers, helper handoff, provider recovery, reply generation and uncertain submission."
+      ],
+      "files": [
+        "Sources/DaymailBridge/Diagnostics.swift",
+        "Packages/MailStore/Tests/MailStoreTests/StoreTests.swift",
+        "Tests/DaymailBridgeTests/SyncSchedulingTests.swift",
+        "Tests/DaymailBridgeTests/AccountContextTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-058",
+      "status": "2026-12-14",
+      "title": "Keep inbox previews clear of the next day heading",
+      "body": [
+        "A conversation could start with only a sender and subject, leaving too little room for the preview when it arrived. The inbox now reserves one line from the start and expands for longer sender warnings.",
+        "A native Mac test loads a fictional preview into the last row of Today. At 270 and 475 points wide, the row height and the position of Yesterday stay the same. The narrow view also fits a warning domain across two lines."
+      ],
+      "files": [
+        "Sources/Daymail/Workspace.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-059",
+      "status": "2026-12-14",
+      "title": "Catch impersonated loyalty clubs and survey rewards",
+      "body": [
+        "A model could treat a familiar form host as proof of a brand’s identity and give a deceptive promotion a green shield. Daymail now checks the sender, survey request and HTML footer locally before inference. A corroborated request to take a reward survey earns a red warning.",
+        "The triage-v3 prompt asks for evidence of the claimed identity and explains how to interpret placeholder controls. It also distinguishes receiving a login code from disclosing one and calls out requests for mailbox access by QR code. Sender policy 4 checks previously assessed bodies on open and in background batches. Keep the prior completed prompt revision and owner corrections until reanalysis succeeds.",
+        "Synthetic English and German tests cover mismatched and aligned domains, ordinary marketing, fake and working controls, quoted offers and the on-device model. Upgrade tests cover the reader, background checks, Smart Tags and archive restart. Mobile clients must preserve the same local checks without contacting linked sites."
+      ],
+      "files": [
+        "Packages/MailIntelligence/Sources/MailIntelligence/SenderRiskPolicy.swift",
+        "Packages/MailTransportKit/Sources/MailTransportKit/SecurityEvidence.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/SenderRiskPolicyTests.swift",
+        "Tests/DaymailBridgeTests/RiskTriageTests.swift",
+        "Packages/MailIntelligence/Tests/MailIntelligenceTests/ResearchPromptTests.swift",
+        "docs/contracts/analysis-revision.json"
+      ]
+    },
+    {
+      "id": "HIST-060",
+      "status": "2026-12-14",
+      "title": "Recover linked folders and stale headers during sync",
+      "body": [
+        "Mail could list a provider folder and then report a missing message when Daymail tried to open the folder by name. Daymail now uses the listed folder reference. It double-checks empty folders and keeps importing mail from Junk, Sent and custom folders.",
+        "Daymail rechecks a changed header during body download. A verified replacement gets a new local ID without triggering a new arrival alert. A vanished message stays cached until a complete folder check confirms removal. Mobile clients must preserve these identity and deletion checks.",
+        "Synthetic Mail and SQLite tests cover unavailable name lookups, ambiguous and reordered folders, empty inventories, permission failures, a changed Message-ID, a second identity change and removal during download."
+      ],
+      "files": [
+        "Packages/MailTransportKit/Sources/MailTransportKit/Resources/AppleMail.js",
+        "Sources/DaymailBridge/Synchronization.swift",
+        "Packages/MailTransportKit/Tests/AppleMailAutomation/AppleMail.test.js",
+        "Tests/DaymailBridgeTests/AppleMailConnectionTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-061",
+      "status": "2026-12-14",
+      "title": "Add an opt-in local reader for assistants",
+      "body": [
+        "INT-01 records new arrivals and revisions during existing sync, summary and triage transactions. This lets a client resume after interruption without opening mail, importing the archive or starting an additional sync. Store version 12 adds approval, arrival and cursor records. The app opens its private listener only for an approved account.",
+        "The macOS build and synthetic tests exercised fresh inbox enrollment, local and remote recap provenance, an interview deadline, routine acknowledgment, hostile mail, a linked reply, mapped Gmail receipts, native alert reservations and replay. A temporary Codex app-server called all three scoped tools and observed unavailability after revocation. A proposal required owner approval and stayed outside the outbox. The 100,200-message synthetic archive regression passed with the feed disabled.",
+        "The Dot connection, unattended checks and private delivery remain unverified. Mobile implementations must recheck the account and current conversation revision at disclosure and draft approval."
+      ],
+      "files": [
+        "Packages/MailStore/Tests/MailStoreTests/DotFeedTests.swift",
+        "Tests/DaymailBridgeTests/DotAccessTests.swift",
+        "Tests/DaymailBridgeTests/SyncSchedulingTests.swift",
+        "Tests/AssistantAccessTests/adapter_probe.py",
+        "Tests/AssistantAccessTests/test_poll.py"
+      ]
+    },
+    {
+      "id": "HIST-062",
+      "status": "2026-12-14",
+      "title": "Present local integrations as Assistant Access",
+      "body": [
+        "The generic settings name and adapter paths no longer identify an individual assistant. Read-only access keeps existing Daymail and Gmail notifications unchanged. Optional alert-decision rehearsals are separated from the account controls and still never deliver notifications.",
+        "The settings now introduce the feature before account controls, explain the local MCP setup, and distinguish summaries from full email access. Account grants, access restrictions, local draft review, and the transport contract are unchanged."
+      ],
+      "files": [
+        "Sources/Daymail/Preferences.swift",
+        "scripts/assistant-access/README.md",
+        "Tests/AssistantAccessTests/test_poll.py"
+      ]
+    },
+    {
+      "id": "HIST-063",
+      "status": "2026-12-14",
+      "title": "Return the mail library to Daymail on relaunch",
+      "body": [
+        "OPS-01 keeps the owner’s after-Quit preference. When Spotlight opened a different installation, the previous background worker could keep the library locked. The foreground app now signals the library it needs. A service from another installation stops its worker, passes along a visible preview and exits. Older workers use a verified service handoff.",
+        "Three targeted macOS tests passed. Isolated launches covered a single installation, two installations, an older release and a supervisor whose executable had been replaced before its worker started. On the installed build, a normal Quit let the worker acquire the library. Reopening through Launch Services stopped the worker and returned sole ownership to Daymail. Both notification settings stayed enabled.",
+        "Mobile clients must let foreground use take priority without opening two writers, changing notification preferences or duplicating an arrival."
+      ],
+      "files": [
+        "Sources/Daymail/MailNotificationSettings.swift",
+        "Sources/DaymailAlertSupport/MailAlertService.swift",
+        "Sources/DaymailAlertSupport/AlertSocket.swift",
+        "Sources/DaymailMailService/DaymailMailService.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-064",
+      "status": "2026-12-14",
+      "title": "Allow assistant access while mail is syncing",
+      "body": [
+        "Daymail previously denied account approval during any sync. Read-only approval now works while a mailbox is updating. A check that began before approval leaves the baseline and coverage for the next inbox check. Daymail keeps existing notification settings.",
+        "Assistant Access distinguishes account, local reader and optional alert test problems from a selected message that is pending, withheld or outside the feed. Clients still receive a generic refusal for an unavailable brief.",
+        "A synthetic provider reproduced the original denial. Regression tests verified approval during a paused sync, a quiet first inventory, a later arrival, key replacement and local explanations. Mobile clients must isolate each inventory by grant and keep detailed failures on the device."
+      ],
+      "files": [
+        "Sources/Daymail/Preferences.swift",
+        "Sources/DaymailBridge/DotAccess.swift",
+        "Sources/DaymailBridge/Synchronization.swift",
+        "Packages/MailStore/Sources/MailStore/DotFeed.swift",
+        "Tests/DaymailBridgeTests/SyncSchedulingTests.swift",
+        "Tests/DaymailBridgeTests/DotAccessTests.swift",
+        "Packages/MailStore/Tests/MailStoreTests/DotFeedTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-065",
+      "status": "2026-12-14",
+      "title": "Copy an email and its conversation context as Markdown",
+      "body": [
+        "Copy as AI Context brings the email, Daymail’s assessment and saved recaps together so the owner can paste them into another assistant in one step. The action is available on mailbox rows and individual messages in the reader.",
+        "Synthetic tests cover downloading a missing body, including saved summaries and excluding unrelated mail. A private pasteboard test checks the right-click action with another email open. If loading fails, the clipboard keeps its previous contents. On mobile, preserve the open message, unread state and conversation boundaries, and let the owner decide where to paste."
+      ],
+      "files": [
+        "Sources/Daymail/Workspace.swift",
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/Desk.swift",
+        "Sources/DaymailBridge/AIContext.swift",
+        "Tests/DaymailBridgeTests/ConversationTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-066",
+      "status": "2026-12-15",
+      "title": "Review account patterns and writing guidance before activation",
+      "body": [
+        "Two independent Settings wizards help the owner describe recurring requests and reply style without hand-writing each profile. Daymail combines cached evidence into counts on the Mac and requests one synthesis after review. The full guide and mailbox context stay editable beside both existing base prompts.",
+        "Synthetic checks cover the account editor, aliases, quoted history, template duplicates, cross-account isolation, lookback, page merging, cancellation, unchanged manual prompts, restart and local routing. Provider tests use doubles. The installed model check uses invented mail. No release or live provider test is part of this change.",
+        "Mobile must retain per-run review, no fallback, bounded local processing, single-account storage, separate activation and local-only downstream use."
+      ],
+      "files": [
+        "Sources/Daymail/Preferences.swift",
+        "Sources/DaymailBridge/AccountProfiles.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/ProfilePatterns.swift",
+        "Packages/MailIntelligence/Sources/MailIntelligence/ProfileSynthesis.swift",
+        "Tests/DaymailBridgeTests/AccountProfileTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-067",
+      "status": "2026-12-17",
+      "title": "Opening an email marks it as read",
+      "body": [
+        "The full reader previously left an opened email in Unread today. Daymail now marks the selected email as read when its body appears. The count drops and the email stays open. Notification previews and other messages in the thread keep their read status.",
+        "Synthetic tests cover an interrupted opening, manual Mark as Unread, offline reading and retry after restart. A local IMAP server confirmed the read flag. Delayed body and mailbox responses reproduced the earlier problem of a completed change reverting to unread.",
+        "On mobile, wait for the selected message to appear, preserve the reader when the unread list changes and retry saved changes for the same account and message."
+      ],
+      "files": [
+        "Sources/Daymail/Reader.swift",
+        "Sources/Daymail/Workspace.swift",
+        "Sources/DaymailBridge/Actions.swift",
+        "Sources/DaymailBridge/Synchronization.swift",
+        "Tests/DaymailBridgeTests/AppleMailConnectionTests.swift",
+        "Tests/DaymailBridgeTests/ConversationTests.swift",
+        "Tests/DaymailBridgeTests/TransportIntegrationTests.swift",
+        "Tests/DaymailRenderingTests/ScreenTests.swift"
+      ]
+    },
+    {
+      "id": "HIST-068",
+      "status": "2026-12-19",
+      "title": "Show the JLCD icon and install Daymail updates on quit",
+      "body": [
+        "People who install Daymail from the website can receive later versions without downloading a new disk image by hand. The app and its notification service now use the JLCD icon. The release workflow signs the feed and the disk image for both previews and notarized builds.",
+        "A local Apple silicon preview passed the mounted image, icon, signature, checksum and seven browser checks. A disposable Mac app running the Daymail updater received a signed feed over loopback, showed the ready notice and updated from build 11.1 to 11.2 on quit. The installed copy passed strict signature verification. Synthetic feed tests rejected a missing or incorrect signing key, channel mismatch and incorrect build number.",
+        "The publisher key matched the app’s public key and verified a signature on the preview disk image. GitHub confirmed the signing secret in the daymail-release environment and the deployment rule limiting it to main. All 63 rendering tests passed after the offline profile test reset the unread flag in its local store.",
+        "The public release and Developer ID transition still need verification. On mobile, use the platform’s update channel, preserve unsent messages and exclude mailbox data from update requests."
+      ],
+      "files": [
+        "Sources/Daymail/SoftwareUpdates.swift",
+        "Daymail-Info.plist",
+        "Tests/DaymailRenderingTests/ScreenTests.swift",
+        "scripts/release/test-appcast.sh",
+        ".github/workflows/daymail-dmg.yml",
+        "docs/distribution.md"
+      ]
     }
   ]
 }

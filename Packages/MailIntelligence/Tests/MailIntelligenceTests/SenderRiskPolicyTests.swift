@@ -167,6 +167,55 @@ final class SenderRiskPolicyTests: XCTestCase {
     XCTAssertNil(assess("Spotify a@example.org, b@example.net>", "Payment", body))
   }
 
+  func testRewardSurveyCombinesIdentityMailboxAndFooterEvidence() throws {
+    let body = "Jetzt an der Umfrage teilnehmen und einen Einkaufsgutschein gewinnen."
+    let sender = "EDEKA Vorteilsclub <987654321012xy@campus.example.net>"
+    let signals = ["dmarc:pass", "footer:placeholders"]
+    let report = try XCTUnwrap(assess(sender, "Bonus", body, signals: signals, hosts: ["script.google.com"]))
+    XCTAssertEqual(report.risk, .scam)
+    XCTAssertEqual(report.source, .local)
+    XCTAssertEqual(report.category, "Review")
+    XCTAssertTrue(report.evidenceReferences?.contains("security.footer:placeholders") == true)
+    for detail in ["EDEKA", "campus.example.net", "digits", "unsubscribe", "destination"] {
+      XCTAssertTrue(report.explanation.contains(detail), report.explanation)
+    }
+    XCTAssertFalse(report.explanation.contains("987654"))
+    XCTAssertEqual(assess(sender, "Club news", "Willkommen im Club.")?.risk, .suspicious)
+    XCTAssertNil(assess("EDEKA Vorteilsclub <newsletter-vom-markt@partner.example>", "Bonus", body,
+                        hosts: ["forms.example.org"]))
+    XCTAssertEqual(assess(sender, "Bonus", body, hosts: ["forms.example.org"])?.risk, .scam)
+    XCTAssertEqual(assess(sender, "Bonus", body)?.risk, .suspicious)
+    XCTAssertEqual(assess(sender, "Bonus", body, hosts: ["survey.edeka.de"])?.risk, .suspicious)
+    XCTAssertEqual(assess(sender, "Bonus", "Die Umfrage mit Gutschein ist beendet.",
+                          signals: signals, hosts: ["survey.example.com"])?.risk, .suspicious)
+
+    let english = "Take our survey to win a gift card."
+    for domain in ["northstar.com.example.org", "notnorthstar.net", "unrelated.co.uk"] {
+      let claimed = "Northstar Rewards <marketing@\(domain)>"
+      let finding = try XCTUnwrap(assess(claimed, "Thank you", english, signals: signals, hosts: ["forms.example.org"]))
+      XCTAssertEqual(finding.risk, .scam)
+      XCTAssertFalse(finding.explanation.contains("digits"))
+    }
+  }
+
+  func testSurveySignalsDoNotCondemnOrdinaryMailOrQuotedOffers() {
+    let invitation = "Take the Northstar survey for a reward."
+    let sender = "Northstar <12345678901234@school.example.org>"
+    let hosts = ["script.google.com"]
+    let signals = ["footer:placeholders"]
+    for domain in ["northstar.com", "mail.northstar.co.uk", "club.northstar.example"] {
+      XCTAssertNil(assess("Northstar Rewards <12345678901234@\(domain)>", "Survey", invitation,
+                          signals: signals, hosts: hosts))
+    }
+    XCTAssertNil(assess("Northstar Rewards <offers@partner.example>", "Survey", invitation, hosts: hosts))
+    XCTAssertNil(assess("Pat <12345678901234@school.example.org>", "Survey", invitation, signals: signals, hosts: hosts))
+    XCTAssertNil(assess(sender, "Homework", "Today's assignment is attached.", signals: signals, hosts: hosts))
+    XCTAssertNil(assess(sender, "Survey", "Take the Northstar survey.", signals: signals, hosts: hosts))
+    XCTAssertNil(assess(sender, "Fwd: Survey", invitation, signals: signals, hosts: hosts))
+    XCTAssertNil(assess(sender, "Warning", "Beware of this offer.\n> " + invitation, signals: signals, hosts: hosts))
+    XCTAssertNil(assess("Northstar <desk@unrelated.example>", "Survey", invitation + " footer:placeholders", hosts: hosts))
+  }
+
   func testCachedCorrectionPreservesHigherRiskPriorityAndReviewWithoutOldProvenance() throws {
     var old = TriageResult(
       version: 1, risk: .ordinary, importance: .high, actionNeeded: true,

@@ -13,8 +13,13 @@ private actor ScriptedMail {
     private var dropAck = false
     private(set) var staleMutations: [String] = []
     private(set) var markedRead = false
+    private(set) var readRequests: [Bool] = []
+    private var offline = false
     private var markedFlagged = false
     private var occupant: String?
+    private var headerIDs: [String] = []
+    private var vanishOnFetch = false
+    private var beforeFetchReturns: (@MainActor @Sendable (Bool) async throws -> Void)?
     private var folder = "INBOX"
     private let uid: UInt32 = 41
 
@@ -33,11 +38,18 @@ private actor ScriptedMail {
         self.dropAck = dropAck
     }
 
+    func supplyHeaderIDs(_ ids: [String]) { headerIDs = ids }
+    func removeBeforeBodyFetch() { vanishOnFetch = true }
+    func setOffline(_ value: Bool) { offline = value }
+    func onNextFetch(_ action: @escaping @MainActor @Sendable (Bool) async throws -> Void) {
+        beforeFetchReturns = action
+    }
+
     private func reply(_ value: Any) throws -> Data {
         try JSONSerialization.data(withJSONObject: ["ok": true, "value": value])
     }
 
-    func execute(_ request: AppleMailRequest) throws -> Data {
+    func execute(_ request: AppleMailRequest) async throws -> Data {
         guard request.accountID == "mail-work" else { throw AppleMailAutomationError.accountUnavailable }
         switch request.op {
         case "checkForNewMail":
@@ -56,7 +68,12 @@ private actor ScriptedMail {
             let id = tag + "@example.org"
             var row: [String: Any] = ["uid": uid, "subject": "Synthetic " + tag, "sender": id,
                                       "messageID": id, "timestamp": 1_700_000_000, "read": markedRead, "flagged": markedFlagged]
+            if request.body == false, !headerIDs.isEmpty { row["messageID"] = headerIDs.removeFirst() }
             if request.body == true {
+                if vanishOnFetch {
+                    occupant = nil
+                    return Data(#"{"ok":false,"code":"missing"}"#.utf8)
+                }
                 var headers = ["From: " + id, "To: alias@example.org", "Subject: Synthetic " + tag,
                                "Message-ID: <" + id + ">", "Content-Type: text/plain; charset=UTF-8"]
                 if let listCommand {
@@ -65,7 +82,11 @@ private actor ScriptedMail {
                 }
                 row["source"] = (headers + ["", "Body of " + tag, ""]).joined(separator: "\r\n")
             }
-            return try reply([row])
+            let snapshot = try reply([row])
+            let action = beforeFetchReturns
+            beforeFetchReturns = nil
+            try await action?(request.body == true)
+            return snapshot
         case "setFlags", "move":
             let tag = try #require(occupant)
             let id = tag + "@example.org"
@@ -80,7 +101,11 @@ private actor ScriptedMail {
                 folder = try #require(request.destination)
                 return try reply(uid)
             }
-            if let read = request.read { markedRead = read }
+            if let read = request.read {
+                readRequests.append(read)
+                if offline { throw AppleMailAutomationError.unavailable }
+                markedRead = read
+            }
             if let flagged = request.flagged { markedFlagged = flagged }
             return try reply(true)
         case "send":
@@ -95,6 +120,129 @@ private actor ScriptedMail {
             throw AppleMailAutomationError.unsupported
         }
     }
+}
+
+@MainActor @Test
+func displayingCachedMailOfflineQueuesOneReadAndRetriesAfterRestart() async throws {
+    let f = LinkedAccountsFixture()
+    defer { try? FileManager.default.removeItem(at: f.directory) }
+    let client = f.client()
+    try await client.perform(.start)
+    let account = try await f.connect(client)
+    await f.mail.placeInSameSlot("original")
+    try await client.perform(.synchronize)
+    let id = try #require(client.state.messages.first?.id)
+    await f.mail.setOffline(true)
+    let preview = try await client.notificationPreview(id, accountID: account.id)
+    #expect(!preview.isRead)
+    #expect(await f.mail.readRequests.isEmpty)
+    try await client.openNotificationMessage(id)
+    await client.markDisplayedMessageRead(id)
+    #expect(client.state.selected?.isRead == true && client.state.messages.first?.isRead == true)
+    #expect(client.state.selected?.body.contains("Body of original") == true)
+    #expect(client.state.accountSync[account.id]?.issue != nil)
+    #expect(client.flagIntents[id]?.read == true)
+    await client.markDisplayedMessageRead(id)
+    #expect(await f.mail.readRequests == [true])
+
+    await f.mail.setOffline(false)
+    let restarted = f.client()
+    try await restarted.perform(.start)
+    #expect(restarted.state.messages.first?.isRead == true)
+    try await restarted.perform(.synchronize)
+    #expect(await f.mail.markedRead)
+    #expect(restarted.flagIntents.isEmpty && restarted.syncIssues.isEmpty)
+    try await restarted.perform(.open(id))
+    await restarted.markDisplayedMessageRead(id)
+    #expect(await f.mail.readRequests == [true, true])
+    try await restarted.perform(.read(id, false))
+    try await restarted.refreshVisible(id)
+    #expect(restarted.state.selected?.isRead == false)
+    #expect(await f.mail.readRequests == [true, true, false])
+}
+
+@MainActor @Test(arguments: [false, true])
+func markAsReadSurvivesOlderFetch(body: Bool) async throws {
+    let f = LinkedAccountsFixture()
+    defer { try? FileManager.default.removeItem(at: f.directory) }
+    let client = f.client()
+    try await client.perform(.start)
+    let account = try await f.connect(client)
+    await f.mail.placeInSameSlot("original")
+    let transport = try client.transport(account.id)
+    let inventory = try await transport.inventory(folder: "INBOX")
+    let header = try #require(try await transport.fetch(folder: "INBOX", uidValidity: inventory.uidValidity,
+                                                       uids: inventory.uids, includeBody: false).first)
+    let location = MailLocation(try #require(UUID(uuidString: account.id)), "INBOX", inventory.uidValidity, header.uid)
+    let id = try await client.cache(header, in: location, body: false, historical: true)
+    try await client.perform(.list(.inbox, query: "", more: false))
+    if !body { try await client.perform(.open(id)) }
+    await f.mail.onNextFetch { isBody in
+        #expect(isBody == body)
+        try await client.perform(.read(id, true))
+        #expect(client.state.messages.first?.isRead == true)
+    }
+    if body {
+        let preview = try await client.notificationPreview(id, accountID: account.id)
+        #expect(preview.isRead && preview.body.contains("Body of original"))
+        try await client.perform(.list(.inbox, query: "", more: false))
+    } else {
+        try await client.perform(.synchronize)
+        #expect(client.state.selected?.isRead == true)
+        #expect(client.state.conversation.first?.isRead == true)
+    }
+    #expect(await f.mail.markedRead)
+    #expect(try await client.required(id).read)
+    #expect(client.state.messages.first?.isRead == true)
+    #expect(client.flagIntents.isEmpty)
+
+    // A later provider change should still sync back to Daymail.
+    await f.mail.placeInSameSlot("original")
+    try await client.perform(.synchronize)
+    #expect(client.state.messages.first?.isRead == false)
+}
+
+@MainActor @Test(arguments: [false, true])
+func linkedSyncRechecksAStaleHeaderBeforeCachingTheBody(changesAgain: Bool) async throws {
+    let f = LinkedAccountsFixture()
+    defer { try? FileManager.default.removeItem(at: f.directory) }
+    let client = f.client()
+    try await client.perform(.start)
+    let account = try await f.connect(client)
+    let uuid = try #require(UUID(uuidString: account.id))
+    await f.mail.placeInSameSlot("actual")
+    await f.mail.supplyHeaderIDs(changesAgain ? ["old@example.org", "another@example.org"] : ["old@example.org"])
+    try await client.perform(.synchronize)
+    let rows = try await client.repository.page(filter: .account(uuid))
+    let row = try #require(rows.first)
+    #expect(rows.count == 1 && row.historical && !row.read)
+    #expect(try client.appleIdentity(row).messageID == (changesAgain ? "old@example.org" : "actual@example.org"))
+    #expect(row.complete == !changesAgain)
+    #expect(client.syncIssues.isEmpty == !changesAgain)
+    if changesAgain {
+        #expect(try await client.repository.body(row.id) == nil)
+    } else {
+        #expect(try await client.hydrate(row).text.contains("Body of actual"))
+    }
+}
+
+@MainActor @Test
+func linkedMessageRemovedDuringDownloadWaitsForInventoryBeforeDeletion() async throws {
+    let f = LinkedAccountsFixture()
+    defer { try? FileManager.default.removeItem(at: f.directory) }
+    let client = f.client()
+    try await client.perform(.start)
+    let account = try await f.connect(client)
+    let uuid = try #require(UUID(uuidString: account.id))
+    await f.mail.placeInSameSlot("vanishing")
+    await f.mail.removeBeforeBodyFetch()
+    try await client.perform(.synchronize)
+    let row = try #require(try await client.repository.page(filter: .account(uuid)).first)
+    #expect(!row.complete && client.syncIssues.isEmpty)
+    await #expect(throws: MailTransportError.self) { try await client.hydrate(row) }
+    try await client.perform(.synchronize)
+    #expect(try await client.repository.message(row.id) == nil)
+    #expect(client.syncIssues.isEmpty)
 }
 
 @MainActor @Test
@@ -271,6 +419,10 @@ func linkedDraftsStayLocalAndInterruptedSubmissionsNeverResend() async throws {
             #expect(wire.text.hasSuffix("> First line.\n\n> > Older reply.\n\n> 3 < 5."))
         }
     }
+    let log = try await restarted.recentDiagnostics()
+    #expect(log.contains { $0.event == "Outgoing message" && $0.detail.hasSuffix("Apple Mail · done") })
+    #expect(log.contains { $0.event == "Outgoing message" && $0.level == "Error" && $0.detail.hasSuffix("uncertain") })
+    #expect(log.allSatisfy { !$0.detail.contains("Acknowledged") && !$0.detail.contains("Synthetic signature") })
     // Crash window after Mail's acceptance was journaled, before the completion event.
     let accepted = draft("Previously accepted")
     let entry = OutboxEntry(draft: accepted, phase: .accepted, note: "")

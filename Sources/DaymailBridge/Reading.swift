@@ -330,6 +330,7 @@ extension MailClient {
       guard generation == selectionGeneration, selectionRequest == id else { return }
       // An unavailable body must not hide the rest of an already indexed conversation.
       guard try await repository.conversationMembers(row).count > 1 else { throw error }
+      diagnose("Conversation body", account: row.location.account.uuidString, item: id, error: error)
       detail = item(row)
       detail.bodyLoadError = error.localizedDescription
     }
@@ -491,7 +492,30 @@ extension MailClient {
     return accounts[message.accountID] != nil ? saved : nil
   }
 
-  private func messageDetail(_ r: IndexedMessage, bodyReady: (MessageItem) throws -> Void = { _ in }) async throws -> MessageItem {
+  /// Copy the requested row or card independently of the open mailbox selection. Loading the
+  /// body can discover a parent, so read the conversation and saved notes afterwards.
+  public func aiContextMarkdown(for message: MessageItem) async throws -> String {
+    let unavailable = StoreError("This email changed or is no longer available. Refresh the mailbox and try again.")
+    guard accounts[message.accountID] != nil else { throw unavailable }
+    let row = try await required(message.id)
+    guard row.location.account.uuidString == message.accountID, row.location.folder == message.folder,
+          row.isAnnoyanceHeld == message.isAnnoyanceHeld else { throw unavailable }
+    let body = try await readerBody(row)
+    let members = try await readerHeaders(for: row)
+    guard let target = members.first(where: { $0.id == message.id }),
+          target.isAnnoyanceHeld == message.isAnnoyanceHeld,
+          let account = accounts[message.accountID]?.settings else { throw unavailable }
+    let markdown = await AIContext.markdown(for: target, body: body, conversation: members,
+                                            account: account.name.isEmpty ? account.address : account.name)
+    try Task.checkCancellation()
+    let latest = try await required(message.id)
+    guard latest.location == row.location, latest.readerConversationID == target.conversationID,
+          latest.isAnnoyanceHeld == message.isAnnoyanceHeld, accounts[message.accountID] != nil
+    else { throw unavailable }
+    return markdown
+  }
+
+  private func readerBody(_ r: IndexedMessage) async throws -> RemoteMessage {
     let remote = try await hydrate(r)
     try Task.checkCancellation()
     if r.needsRiskBackfill {
@@ -500,6 +524,11 @@ extension MailClient {
       guard current.location == r.location else { throw StoreError("This message moved while it was loading.") }
       if current.needsRiskBackfill { try await updateCachedRisk(current, message: remote) }
     }
+    return remote
+  }
+
+  private func messageDetail(_ r: IndexedMessage, bodyReady: (MessageItem) throws -> Void = { _ in }) async throws -> MessageItem {
+    let remote = try await readerBody(r)
     let dir = directory.appending(path: "Attachments").appending(
       path: r.location.account.uuidString
     ).appending(path: r.id)
@@ -637,17 +666,19 @@ extension MailClient {
     let accountID = r.location.account.uuidString
     let settings = aiSettings(for: [accountID])
     let prompt = accounts[accountID]?.settings.summaryBasePrompt
+    let patterns = accounts[accountID]?.settings[profile: .mailbox]
     let conversation = try await repository.thread(r)
     var evidenceList = [MessageEvidence]()
     for m in conversation.prefix(8).reversed() { evidenceList.append(try await evidence(m)) }
     let current: @MainActor @Sendable () -> Bool = { [weak self] in
       guard let self, let account = self.accounts[accountID] else { return false }
-      return account.settings.summaryBasePrompt == prompt && self.aiSettings(for: [accountID]).mode == settings.mode
+      return account.settings.summaryBasePrompt == prompt && account.settings[profile: .mailbox] == patterns
+        && self.aiSettings(for: [accountID]).mode == settings.mode
     }
     let answer = await intelligence.summarize(
       messages: evidenceList, settings: settings, apiKey: apiKey(for: settings),
       authorizeCloud: authorization([accountID], for: settings, validWhen: current),
-      basePrompt: prompt)
+      basePrompt: prompt, mailboxPatterns: patterns)
     if selectionRequest == id, current() {
       state.summary =
         answer.text + (conversation.count > 8 ? "\nBased on the latest 8 messages." : "")
@@ -663,68 +694,91 @@ extension MailClient {
     to id: String, accountID: String, draftBody: String, turns: [ReplyTurn], instruction: String,
     recipients: [String]? = nil
   ) async throws -> ReplySuggestion {
-    try Task.checkCancellation()
-    if !started { try await start() }
-    let record = try await required(id)
-    guard record.location.account.uuidString == accountID, let initialAccount = accounts[accountID]?.settings else {
-      throw StoreError("Choose the original message’s account to suggest a reply.")
-    }
-    let prompt = initialAccount.replyBasePrompt
-    let settings = aiSettings(for: [accountID])
-    // Load the target first. Hydration can discover threading headers the index didn't have.
-    try Task.checkCancellation()
-    var target = try await evidence(record)
-    try Task.checkCancellation()
-    let updated = try await required(id)
-    guard updated.location == record.location else { throw StoreError("The reply target has moved.") }
-    let conversation = try await repository.conversationMembers(updated)
-    guard let targetIndex = conversation.firstIndex(where: { $0.id == id }) else {
-      throw StoreError("The reply target is no longer in this conversation.")
-    }
-    target.replyAuthor = conversation[targetIndex].isConversationSent ? .owner : .correspondent
-    let trusted = accounts[accountID]?.settings.trustedAuthService
-    let previous = conversation[..<targetIndex].suffix(7)
-    var messages = [MessageEvidence]()
-    for row in previous {
+    let event: StaticString = turns.isEmpty && instruction.isEmpty ? "Reply suggestion" : "Reply revision"
+    var stage = "Loading selected message"
+    diagnose(event, "Started", account: accountID, item: id)
+    do {
       try Task.checkCancellation()
-      guard let data = try await repository.body(row.id) else { continue }
-      let cached = await Task.detached(priority: .userInitiated) { () -> MessageEvidence? in
-        guard let remote = try? PropertyListDecoder().decode(RemoteMessage.self, from: data) else { return nil }
-        var evidence = Self.evidence(remote, id: row.id, trustedService: trusted)
-        evidence.replyAuthor = row.isConversationSent ? .owner : .correspondent
-        return evidence
-      }.value
-      if let cached { messages.append(cached) }
+      if !started { try await start() }
+      let record = try await required(id)
+      guard record.location.account.uuidString == accountID, let initialAccount = accounts[accountID]?.settings else {
+        throw StoreError("Choose the original message’s account to suggest a reply.")
+      }
+      let prompt = initialAccount.replyBasePrompt
+      let settings = aiSettings(for: [accountID])
+      stage = "Loading thread · mode=\(settings.mode.rawValue)"
+      // Load the target first. Hydration can discover threading headers the index didn't have.
+      try Task.checkCancellation()
+      var target = try await evidence(record)
+      try Task.checkCancellation()
+      let updated = try await required(id)
+      guard updated.location == record.location else { throw StoreError("The reply target has moved.") }
+      let conversation = try await repository.conversationMembers(updated)
+      guard let targetIndex = conversation.firstIndex(where: { $0.id == id }) else {
+        throw StoreError("The reply target is no longer in this conversation.")
+      }
+      target.replyAuthor = conversation[targetIndex].isConversationSent ? .owner : .correspondent
+      let trusted = accounts[accountID]?.settings.trustedAuthService
+      let previous = conversation[..<targetIndex].suffix(7)
+      var messages = [MessageEvidence]()
+      for row in previous {
+        try Task.checkCancellation()
+        guard let data = try await repository.body(row.id) else { continue }
+        let cached = await Task.detached(priority: .userInitiated) { () -> MessageEvidence? in
+          guard let remote = try? PropertyListDecoder().decode(RemoteMessage.self, from: data) else { return nil }
+          var evidence = Self.evidence(remote, id: row.id, trustedService: trusted)
+          evidence.replyAuthor = row.isConversationSent ? .owner : .correspondent
+          return evidence
+        }.value
+        if let cached { messages.append(cached) }
+      }
+      let skippedHistory = previous.count - messages.count
+      messages.append(target)
+      let notes = await savedReplyNotes(for: updated, recipients: recipients)
+      let current: @MainActor @Sendable () -> Bool = { [weak self] in
+        guard let self, let account = self.accounts[accountID] else { return false }
+        let latest = self.aiSettings(for: [accountID])
+        return account.settings.address == initialAccount.address
+          && account.settings.summaryBasePrompt == initialAccount.summaryBasePrompt
+          && account.settings[profile: .mailbox] == initialAccount[profile: .mailbox]
+          && account.settings[profile: .writing] == initialAccount[profile: .writing]
+          && account.settings.trustedAuthService == initialAccount.trustedAuthService
+          && account.settings.replyBasePrompt == prompt && latest.mode == settings.mode
+          && (settings.mode != .hybrid || latest.cloudModel == settings.cloudModel)
+      }
+      try Task.checkCancellation()
+      stage = "Generating · mode=\(settings.mode.rawValue)"
+      diagnose(event, "\(stage) · messages=\(messages.count) · notes=\(notes.count)", account: accountID, item: id)
+      let answer = await intelligence.suggestReply(
+        messages: messages, settings: settings,
+        apiKey: apiKey(for: settings),
+        authorizeCloud: authorization([accountID], for: settings, validWhen: current), basePrompt: prompt,
+        draftBody: draftBody, turns: turns, instruction: instruction, savedNotes: notes,
+        mailboxPatterns: initialAccount[profile: .mailbox], writingGuide: initialAccount[profile: .writing])
+      stage = "Refreshing AI status"
+      if settings.mode != .localOnly { try await refreshAI() }
+      try Task.checkCancellation()
+      guard current() else {
+        stage = "Account context changed"
+        throw StoreError("Account context changed. Request a new reply suggestion.")
+      }
+      guard answer.source != .review, !answer.citations.isEmpty else {
+        stage = answer.diagnosticReason ?? "No cited reply available"
+        throw StoreError(answer.text)
+      }
+      if let reason = answer.diagnosticReason {
+        diagnose(event, "Used fallback · " + reason, account: accountID, item: id, failed: true)
+      }
+      var notices = answer.replyNotices ?? []
+      if skippedHistory > 0 {
+        notices.append("Some earlier messages were unavailable in the local cache and were left out of this suggestion.")
+      }
+      diagnose(event, "Ready · source=\(answer.source.rawValue) · notices=\(notices.count)", account: accountID, item: id)
+      return ReplySuggestion(body: answer.text, notices: notices)
+    } catch {
+      diagnose(event, stage, account: accountID, item: id, error: error)
+      throw error
     }
-    let skippedHistory = previous.count - messages.count
-    messages.append(target)
-    let notes = await savedReplyNotes(for: updated, recipients: recipients)
-    let current: @MainActor @Sendable () -> Bool = { [weak self] in
-      guard let self, let account = self.accounts[accountID] else { return false }
-      let latest = self.aiSettings(for: [accountID])
-      return account.settings.address == initialAccount.address
-        && account.settings.summaryBasePrompt == initialAccount.summaryBasePrompt
-        && account.settings.trustedAuthService == initialAccount.trustedAuthService
-        && account.settings.replyBasePrompt == prompt && latest.mode == settings.mode
-        && (settings.mode != .hybrid || latest.cloudModel == settings.cloudModel)
-    }
-    try Task.checkCancellation()
-    let answer = await intelligence.suggestReply(
-      messages: messages, settings: settings,
-      apiKey: apiKey(for: settings),
-      authorizeCloud: authorization([accountID], for: settings, validWhen: current), basePrompt: prompt,
-      draftBody: draftBody, turns: turns, instruction: instruction, savedNotes: notes)
-    if settings.mode != .localOnly { try await refreshAI() }
-    try Task.checkCancellation()
-    guard current() else {
-      throw StoreError("Account context changed. Request a new reply suggestion.")
-    }
-    guard answer.source != .review, !answer.citations.isEmpty else { throw StoreError(answer.text) }
-    var notices = answer.replyNotices ?? []
-    if skippedHistory > 0 {
-      notices.append("Some earlier messages were unavailable in the local cache and were left out of this suggestion.")
-    }
-    return ReplySuggestion(body: answer.text, notices: notices)
   }
 
   private func savedReplyNotes(for row: IndexedMessage, recipients: [String]?) async -> [SavedReplyNote] {

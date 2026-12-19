@@ -155,6 +155,9 @@ func manualRefreshDuringPollingChecksProviderAgainAndKeepsCachedInboxOnProviderE
   try await client.perform(.synchronize)
   #expect(await mail.providerChecks["large"] == 3)
   #expect(client.state.accountSync[large.id]?.issue == nil && client.syncIssues.isEmpty)
+  let log = try await client.recentDiagnostics()
+  #expect(log.contains { $0.event == "Sync issue" && $0.level == "Error" && $0.detail.contains("Allow Daymail to control Mail") })
+  #expect(log.contains { $0.event == "Sync recovered" && $0.detail.contains("check") })
 }
 
 @MainActor @Test
@@ -187,8 +190,10 @@ func fastFollowupsCheckInboxesAndPendingFoldersBeforeRepeatingMaintenance() asyn
 }
 
 @MainActor @Test
-func onlyVisibleSyncIssueChangesPublish() {
-  let client = MailClient()
+func onlyVisibleSyncIssueChangesPublish() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let client = MailClient(directory: directory)
   var publications = 0
   let observation = client.objectWillChange.sink { publications += 1 }
   defer { observation.cancel() }
@@ -201,6 +206,11 @@ func onlyVisibleSyncIssueChangesPublish() {
   #expect(publications == 2 && client.state.accountSync["test"]?.issue == "Other error")
   client.setSyncIssue(nil, account: "test", operation: "secondary")
   #expect(publications == 3 && client.state.accountSync["test"]?.issue == nil)
+  client.setSyncIssue("Private server response", account: "user@example.test", operation: "headers/Private folder",
+                      cause: StoreError("Private server response"))
+  let entries = try await client.recentDiagnostics()
+  #expect(entries.first?.detail.contains("headers") == true)
+  #expect(entries.allSatisfy { !$0.detail.contains("Private") && !$0.detail.contains("@") })
 }
 
 @Test
@@ -287,6 +297,10 @@ func backgroundAlertWorkerChecksOnlyNewInboxMailAndRetriesAfterHandoff() async t
   try await restarted.perform(.start)
   try await restarted.perform(.synchronize)
   #expect(delivered.count == 1)
+  let log = try await restarted.recentDiagnostics()
+  #expect(log.contains { $0.source == "Mail worker" && $0.event == "Notification delivered" })
+  #expect(log.contains { $0.source == "Daymail" && $0.event == "Sync pass" })
+  #expect(log.allSatisfy { !$0.detail.contains("Test delivery unavailable") })
 }
 
 @MainActor @Test
@@ -330,4 +344,91 @@ func failedPassRemainsVisibleUntilTheNextSuccessfulCheck() async throws {
   try #require(sqlite3_exec(db, "ALTER TABLE unavailable RENAME TO messages", nil, nil, nil) == SQLITE_OK)
   try await client.perform(.synchronize)
   #expect(client.state.syncFailure == nil && client.syncIssues.isEmpty)
+}
+
+@MainActor @Test
+func dotInventoryUsesExistingSyncWithoutNativeAlertDependency() async throws {
+  for native in [false, true] {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let mail = SyncMailboxes()
+    await mail.resumeLargeInbox()
+    let client = syncTestClient(directory: directory, mail: mail)
+    try await client.perform(.start)
+    let account = try await linkedFixture("large", client: client)
+    let other = try await linkedFixture("small", client: client)
+    try await client.perform(.synchronize)
+    await mail.addArrival()
+    let access = try await client.grantDotFeed(accountID: account.id, exclusive: false)
+    let grant = try #require(client.dotGrants[account.id])
+    #expect(client.dotGrants[other.id] == nil)
+    let cursor = try await client.repository.dotChanges(grant: grant, revision: account.analysisRevision,
+                                                         cursor: nil, limit: 25).nextCursor
+    try await client.perform(.synchronize)
+    let quiet = try await client.repository.dotChanges(grant: grant, revision: account.analysisRevision,
+                                                       cursor: cursor, limit: 25)
+    #expect(quiet.changes.isEmpty)
+    var nativeCount = 0
+    if native { client.configureAlerts(mode: { .all }) { _ in nativeCount += 1 } }
+    await mail.addArrival()
+    try await client.perform(.synchronize)
+    let page = try await client.repository.dotChanges(grant: grant, revision: account.analysisRevision,
+                                                       cursor: cursor, limit: 25)
+    #expect(page.changes.count == 1 && page.changes.first?.state == "pending")
+    #expect(nativeCount == (native ? 1 : 0))
+    let work = try await client.repository.pendingArrivalAlerts()
+    #expect(work.isEmpty)
+    let request = try JSONSerialization.data(withJSONObject: ["key":access.components(separatedBy: ".")[2],
+      "tool":"daymail_list_changes", "arguments":["cursor": cursor]])
+    let fresh = try JSONSerialization.jsonObject(with: await client.dotRequest(request)) as? [String: Any]
+    #expect(fresh?["coverage"] as? String == "current" && fresh?["alert_owner"] as? Bool == false)
+    await mail.failProvider(true)
+    try await client.perform(.synchronize)
+    let partial = try JSONSerialization.jsonObject(with: await client.dotRequest(request)) as? [String: Any]
+    #expect(partial?["coverage"] as? String == "partial")
+    try await client.revokeDotAccess(accountID: account.id)
+    #expect(client.dotListener == nil)
+  }
+}
+
+@MainActor @Test
+func dotReadOnlyGrantDuringSyncWaitsForANewInventory() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let mail = SyncMailboxes()
+  let client = syncTestClient(directory: directory, mail: mail)
+  try await client.perform(.start)
+  let account = try await linkedFixture("large", client: client)
+  client.configureAlerts(mode: { .important }, deliver: { _ in Issue.record("Unexpected native alert") })
+  let pass = Task { await client.backgroundSync() }
+  let timeout = ContinuousClock.now + .seconds(4)
+  while await !mail.waitingOnInbox && ContinuousClock.now < timeout {
+    try await Task.sleep(for: .milliseconds(5))
+  }
+  let inProgress = await mail.waitingOnInbox && client.syncing
+  let access: String
+  do {
+    access = try await client.grantDotFeed(accountID: account.id, exclusive: false)
+  } catch {
+    await mail.resumeLargeInbox()
+    await pass.value
+    throw error
+  }
+  #expect(inProgress && access.hasPrefix("feed."))
+  await mail.resumeLargeInbox()
+  await pass.value
+  let grant = try #require(client.dotGrants[account.id])
+  #expect(!grant.exclusive && client.alertMode() == .important)
+  #expect(client.dotChecks[account.id]?["inbox"] == nil)
+  func page(_ cursor: String?) async throws -> DotPage {
+    try await client.repository.dotChanges(grant: grant, revision: account.analysisRevision, cursor: cursor, limit: 25)
+  }
+  let start = try await page(nil).nextCursor
+  await mail.addArrival()
+  try await client.perform(.synchronize)
+  #expect(try await page(start).changes.isEmpty)
+  await mail.addArrival()
+  try await client.perform(.synchronize)
+  #expect(try await page(start).changes.count == 1)
+  try await client.revokeDotAccess(accountID: account.id)
 }

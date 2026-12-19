@@ -1,6 +1,7 @@
 import AppKit
 import DaymailAlertSupport
 import DaymailBridge
+import MailStore
 import MailTransportKit
 import Security
 import UserNotifications
@@ -70,6 +71,7 @@ private struct NotificationDiagnostic: Encodable {
 @MainActor
 private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
+    private let diagnostics = DiagnosticJournal(directory: MailAlertService.dataDirectory)
     private var worker: Process?
     private var control: Pipe?
     // Only the containing app can register this embedded login item. Remember its last
@@ -97,7 +99,11 @@ private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNoti
                 guard let self else { return AlertServiceReply() }
                 return await self.respond(to: command)
             }
-        } catch { NSApp.terminate(nil); return }
+        } catch {
+            diagnostics.record(source: "Mail service", level: "Error", event: "Start listener", detail: "code=\((error as NSError).code)")
+            NSApp.terminate(nil)
+            return
+        }
         monitor = Task {
             while !Task.isCancelled {
                 supervise()
@@ -109,6 +115,7 @@ private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNoti
     func applicationWillTerminate(_ notification: Notification) {
         monitor?.cancel()
         stopWorker()
+        diagnostics.flush()
     }
 
     private var mainRunning: Bool {
@@ -125,6 +132,14 @@ private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNoti
         let enabled = prefs.bool(forKey: MailAlertService.enabledKey)
         let background = prefs.object(forKey: MailAlertService.backgroundKey) as? Bool ?? true
         let foreground = mainRunning
+        // Spotlight can reopen another installation. Its signed IPC cannot talk
+        // to us. Yield the store and listener so its own helper can take over.
+        if !foreground && foregroundRequested {
+            stopWorker()
+            transferVisiblePreview()
+            NSApp.terminate(nil)
+            return
+        }
         if foreground || !enabled || !background || !allowedInBackground {
             if foreground { transferVisiblePreview() }
             stopWorker()
@@ -144,6 +159,8 @@ private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNoti
             let status = terminated.terminationStatus
             Task { @MainActor in
                 guard let self, self.worker === terminated else { return }
+                self.diagnostics.record(source: "Mail service", level: status == 0 ? "Info" : "Error",
+                                        event: "Worker stopped", detail: "status=\(status)")
                 self.worker = nil
                 self.control = nil
                 if status != 0 && terminated.terminationReason == .exit {
@@ -154,13 +171,20 @@ private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNoti
         }
         do {
             try process.run()
+            diagnostics.record(source: "Mail service", level: "Info", event: "Worker launched", detail: "")
             try? pipe.fileHandleForReading.close()
             worker = process
             control = pipe
         } catch {
+            diagnostics.record(source: "Mail service", level: "Error", event: "Launch worker", detail: "code=\((error as NSError).code)")
             workerProblem = "Daymail could not start the background mail worker."
             suspensionUntil = .now.addingTimeInterval(30)
         }
+    }
+
+    private var foregroundRequested: Bool {
+        // Never start checking if we cannot establish whether the app is opening.
+        (try? AlertStoreLease.foregroundRequested(in: MailAlertService.dataDirectory)) ?? true
     }
 
     private func stopWorker() {
@@ -218,6 +242,7 @@ private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNoti
             }
             return await settings()
         } catch {
+            diagnostics.record(source: "Mail service", level: "Error", event: "Notification request", detail: "code=\((error as NSError).code)")
             var reply = await settings()
             reply.error = error.localizedDescription
             return reply
@@ -298,7 +323,7 @@ private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNoti
             let target = AlertPreviewTarget(id: id, accountID: account)
             let prefs = MailAlertService.defaults
             let background = prefs.object(forKey: MailAlertService.backgroundKey) as? Bool ?? true
-            if !mainRunning && allowedInBackground && background && prefs.bool(forKey: MailAlertService.enabledKey) {
+            if !mainRunning && !foregroundRequested && allowedInBackground && background && prefs.bool(forKey: MailAlertService.enabledKey) {
                 showWorkerPreview(target)
             } else {
                 await routeToMain(target)
@@ -357,8 +382,10 @@ private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNoti
         guard let target = workerPreview else { return }
         workerPreview = nil
         guard MiniMailPanel.shared.isVisible else { return }
+        // Commit the route synchronously before a retiring service exits.
+        do { try publishPreview(target) }
+        catch { workerProblem = "Daymail could not open the message. Reopen Daymail to see the alert."; return }
         MiniMailPanel.shared.dismiss()
-        Task { await routeToMain(target) }
     }
 
     private func composeInMain(_ draft: ComposeDraft, source: AlertPreviewTarget) async {
@@ -370,11 +397,15 @@ private final class ServiceDelegate: NSObject, NSApplicationDelegate, UNUserNoti
         await routeToMain(AlertPreviewTarget(id: source.id, accountID: source.accountID, openFull: true, composeURL: url))
     }
 
+    private func publishPreview(_ target: AlertPreviewTarget) throws {
+        try MailAlertService.recordPreview(target)
+        DistributedNotificationCenter.default().postNotificationName(MailAlertService.previewChanged, object: nil, userInfo: nil, deliverImmediately: true)
+    }
+
     private func routeToMain(_ target: AlertPreviewTarget) async {
         do {
-            try MailAlertService.recordPreview(target)
-            DistributedNotificationCenter.default().postNotificationName(MailAlertService.previewChanged, object: nil, userInfo: nil, deliverImmediately: true)
-            if !mainRunning {
+            try publishPreview(target)
+            if !mainRunning && !foregroundRequested {
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = target.openFull
                 config.createsNewApplicationInstance = MailAlertService.isolated

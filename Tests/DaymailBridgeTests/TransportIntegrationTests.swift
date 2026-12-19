@@ -117,13 +117,14 @@ func completeMailboxWorkflowSurvivesRestart() async throws {
     #expect(arrivalAlerts.filter { $0.subject == subject }.map(\.id) == [delivered.id])
     #expect(!delivered.isRead)
     try await restarted.perform(.open(delivered.id))
+    await restarted.markDisplayedMessageRead(delivered.id)
     let selected = try #require(restarted.state.selected)
+    #expect(selected.isRead && restarted.state.messages.first(where: { $0.id == delivered.id })?.isRead == true)
     #expect(selected.body.replacingOccurrences(of: "\r\n", with: "\n").contains(form.outgoingText))
     let attachment = try #require(selected.attachments.first?.localURL)
     #expect(try Data(contentsOf: attachment) == Data("Synthetic attachment content".utf8))
 
     try await restarted.perform(.flag(delivered.id, true))
-    try await restarted.perform(.read(delivered.id, true))
     let l = try await restarted.required(delivered.id).location
     let server = try restarted.transport(alternate.id)
     let remote = try #require(try await server.fetch(folder: l.folder, uidValidity: l.validity, uids: [l.uid], includeBody: false).first)

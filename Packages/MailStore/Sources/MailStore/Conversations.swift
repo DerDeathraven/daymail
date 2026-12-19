@@ -126,7 +126,7 @@ extension MessageStore {
 
   /// Message-ID local parts are opaque. Brackets, surrounding whitespace and domain case can
   /// differ between the native Mail envelope and parsed wire headers.
-  private static func normalizedID(_ value: String) -> String? {
+  static func normalizedID(_ value: String) -> String? {
     var id = value.trimmingCharacters(in: .whitespacesAndNewlines)[...]
     if id.first == "<", id.last == ">" { id = id.dropFirst().dropLast() }
     guard !id.isEmpty, id.utf8.count <= 998, let at = id.lastIndex(of: "@"), at != id.startIndex,

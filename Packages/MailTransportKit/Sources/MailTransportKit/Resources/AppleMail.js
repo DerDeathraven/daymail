@@ -39,6 +39,18 @@ function ids(collection) {
     return collection.id().map(checkedUID);
 }
 
+function inventory(box) {
+    try { return ids(box.messages); }
+    catch (error) {
+        // Some empty mailboxes reject the bulk id property. An empty inventory
+        // authorizes local deletion, so confirm it with an independent query.
+        if (safeCode(error) !== 'missing' || box.messages.length !== 0) throw error;
+        const found = ids(box.messages.whose({id: {_greaterThanEquals: 1}}));
+        if (found.length || box.messages.length !== 0) fail('stale');
+        return [];
+    }
+}
+
 function activeAccount(mail, id) {
     if (typeof id !== 'string' || !id) fail('account');
     const matches = mail.accounts().filter(account => {
@@ -131,8 +143,14 @@ function inboxName(mail, account, rootNames) {
 }
 
 function child(parent, name) {
-    if (parent.mailboxes.name().filter(value => value === name).length !== 1) fail('mailbox');
-    return parent.mailboxes.byName(name);
+    // Mail can list a folder but reject its byName specifier with -1728.
+    // Use the listed reference and recheck it in case the collection changed.
+    const names = parent.mailboxes.name();
+    const index = names.indexOf(name);
+    if (index < 0 || index !== names.lastIndexOf(name)) fail('mailbox');
+    const box = parent.mailboxes()[index];
+    if (!box || box.name() !== name) fail('mailbox');
+    return box;
 }
 
 function resolveFolder(mail, account, path) {
@@ -447,7 +465,7 @@ function dispatch(request, mail) {
     }
     const box = resolveFolder(mail, account, request.folder);
     switch (request.op) {
-    case 'inventory': return ids(box.messages);
+    case 'inventory': return inventory(box);
     case 'lookup': return lookup(box, request.messageID);
     case 'fetch': return fetch(box, request);
     case 'search':

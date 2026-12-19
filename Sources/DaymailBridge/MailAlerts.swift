@@ -57,11 +57,12 @@ extension MailClient {
       if let event = try await eligibleMailAlert(id: id, accountID: account) {
         do {
           try await deliverAlert(event)
+          diagnose("Notification delivered", account: account, item: id)
           setSyncIssue(nil, account: account, operation: "alerts")
         } catch is CancellationError { return }
         catch {
           alertDeliveryFailed = true
-          setSyncIssue("Mail notification delivery needs attention in Settings.", account: account, operation: "alerts")
+          setSyncIssue("Mail notification delivery needs attention in Settings.", account: account, operation: "alerts", cause: error)
           return
         }
       } else if alertMode() != nil && verdict == .awaitingAssessment && !row.analysisRequested && assessment(row).correction == nil {
@@ -69,7 +70,10 @@ extension MailClient {
         return
       }
       try await repository.removeArrivalAlert(id)
-    } catch { state.status = "The pending notification could not be updated." }
+    } catch {
+      diagnose("Update notification", item: id, error: error)
+      state.status = "The pending notification could not be updated."
+    }
   }
 
   func retryPendingAlerts() async throws {
@@ -110,10 +114,14 @@ extension MailClient {
         alertAssessmentTask = Task(priority: .utility) {
           defer { self.alertAssessmentTask = nil }
           do { try await self.assessWorkerAlerts() }
-          catch is CancellationError {} catch { self.state.status = "Daymail could not finish checking an alert’s priority." }
+          catch is CancellationError {} catch {
+            self.diagnose("Notification priority", error: error)
+            self.state.status = "Daymail could not finish checking an alert’s priority."
+          }
         }
       }
     } catch is CancellationError {} catch {
+      diagnose("Notification poll", error: error)
       state.status = "Daymail could not finish checking mail notifications."
     }
   }

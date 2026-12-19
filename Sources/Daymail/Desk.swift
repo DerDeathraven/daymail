@@ -23,11 +23,18 @@ final class Desk: ObservableObject {
     var syncing: Bool { manualCheck != .idle }
     var manualCheckVisible: Bool { manualCheck == .visible }
     @Published var unsubscribeFeedbackMessageID: String?
+    enum ContextCopyStatus { case preparing, copied }
+    @Published var contextCopyStatus: ContextCopyStatus?
+    private var contextCopyRequest = UUID()
+    private let pasteboard: NSPasteboard
     @Published var starting = true
     let client: MailClient
     private(set) var notificationReturnLocation: Destination = .mail(.inbox)
 
-    init(client: MailClient) { self.client = client }
+    init(client: MailClient, pasteboard: NSPasteboard = .general) {
+        self.client = client
+        self.pasteboard = pasteboard
+    }
 
     func openInbox(_ scope: MailScope, unreadOnly: Bool = false) {
         location = .mail(scope)
@@ -53,6 +60,35 @@ final class Desk: ObservableObject {
         do { try await client.perform(action) }
         catch is CancellationError {}
         catch { failure = error.localizedDescription }
+    }
+
+    func copyAIContext(for message: MessageItem) async {
+        let request = UUID()
+        contextCopyRequest = request
+        contextCopyStatus = .preparing
+        let changeCount = pasteboard.changeCount
+        do {
+            let markdown = try await client.aiContextMarkdown(for: message)
+            try Task.checkCancellation()
+            guard contextCopyRequest == request else { return }
+            // A body download can outlast a newer Copy in this or another app.
+            guard pasteboard.changeCount == changeCount else {
+                contextCopyStatus = nil
+                failure = "The clipboard changed while the email was loading. Choose Copy as AI Context again to replace it."
+                return
+            }
+            pasteboard.clearContents()
+            guard pasteboard.setString(markdown, forType: .string) else {
+                contextCopyStatus = nil
+                failure = "Daymail couldn’t write to the clipboard. Try copying the email again."
+                return
+            }
+            contextCopyStatus = .copied
+        } catch {
+            guard contextCopyRequest == request else { return }
+            contextCopyStatus = nil
+            if !(error is CancellationError) { failure = "Couldn’t copy the email. " + error.localizedDescription }
+        }
     }
 
     func sync() async {
@@ -279,8 +315,6 @@ enum Destination: Hashable {
 }
 
 extension MailSmartTag {
-    var title: String { rawValue.capitalized }
-
     var symbol: String {
         switch self {
         case .newsletter: "newspaper"

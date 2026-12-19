@@ -4,11 +4,19 @@
 <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 <key>CFBundleName</key><string>Daymail</string>
+<key>CFBundleIconFile</key><string>Daymail.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>SUFeedURL</key><string>https://github.com/DerDeathraven/daymail/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>aQ+WhZEcljeQIMM+YoK+/GdMs1OV0Fpdi6uaqwWts20=</string>
+<key>SURequireSignedFeed</key><true/>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUAutomaticallyUpdate</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>Daymail uses Apple Mail to list your accounts and, for accounts you select, read and organize messages and submit mail you choose to send.</string>
 <key>NSContactsUsageDescription</key><string>Daymail looks up a correspondent’s email address to show their saved name, job title, and organization in the sidebar.</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Email</string><key>CFBundleURLSchemes</key><array><string>mailto</string></array></dict></array>

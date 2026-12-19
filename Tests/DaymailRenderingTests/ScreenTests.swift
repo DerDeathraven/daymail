@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import ScreenCaptureKit
 @testable import DaymailAlertSupport
 @testable import DaymailBridge
@@ -8,6 +9,7 @@ import MailStore
 import SwiftUI
 import Synchronization
 import WebKit
+import Vision
 import XCTest
 
 private extension View {
@@ -16,6 +18,27 @@ private extension View {
             guard address == "maya@agency.example" else { return .noMatch }
             return .match(PhonebookContact(name: "Maya Chen", jobTitle: "Recruiter", organization: "Example Agency"))
         })
+    }
+}
+
+private actor SyntheticProfileProvider: LocalInference, CloudAnalysis, CodexAnalysis {
+    private(set) var requests = 0
+    func generate(instructions: String, input: String, interactive: Bool) async throws -> String {
+        #"{"voice":"Warm and clear.","formality":"Casual.","structure":"Short sentences.","openings":"Greet briefly.","language":"Match the thread.","reply1":"Tuesday works.","reply2":"Can you send the file?","reply3":"Thanks! More tomorrow."}"#
+    }
+
+    func respond(to request: SanitizedAnalysisRequest, key: String) async throws -> CloudReply {
+        XCTFail("Local wizard contacted the API")
+        throw IntelligenceError.unsafe
+    }
+
+    func respond(to request: SanitizedCodexRequest, beforeDispatch: @Sendable () async throws -> Void) async throws -> String {
+        try await beforeDispatch()
+        requests += 1
+        let body = String(decoding: request.stdin, as: UTF8.self)
+        XCTAssertTrue(body.contains("sizeLimits") && body.contains("fileUploads"))
+        XCTAssertFalse(body.contains("example.org") || body.contains("private-marker") || body.contains("Edited guide"))
+        return #"{"purpose":"Product support.","themes":"Upload limits.","requests":"Larger files.","signals":"Blocked uploads."}"#
     }
 }
 
@@ -41,17 +64,36 @@ private struct WelcomeBrowserFixture: UnsubscribeBrowsing {
 
 @MainActor
 final class ScreenTests: XCTestCase {
-    private func twoInboxWorkspace(in directory: URL) async throws -> (MailClient, Desk) {
+    private func twoInboxWorkspace(in directory: URL, pasteboard: NSPasteboard = .general) async throws -> (MailClient, Desk) {
         let client = MailClient(directory: directory)
         client.environment.schedulesBackgroundWork = false
         client.environment.codexStatus = { .unavailable }
+        client.environment.makeAppleMailTransport = { id, address in
+            AppleMailTransport(accountID: id, address: address) { request in
+                switch request.op {
+                case "inventory":
+                    return id == "Personal" ? Data(#"{"ok":true,"value":[1,2]}"#.utf8)
+                                            : Data(#"{"ok":true,"value":[1]}"#.utf8)
+                case "setFlags":
+                    let uid = try XCTUnwrap(request.uid)
+                    XCTAssertEqual(request.expected?.messageID, "\(id)-\(uid)@example.org")
+                    XCTAssertEqual(request.folder, "INBOX")
+                    XCTAssertNotNil(request.read)
+                    XCTAssertNil(request.flagged)
+                    return Data(#"{"ok":true,"value":true}"#.utf8)
+                default: throw AppleMailAutomationError.unsupported
+                }
+            }
+        }
         try await client.perform(.start)
         for (index, name) in ["Personal", "Studio"].enumerated() {
             var settings = AccountSettings()
             settings.name = name
             settings.address = name.lowercased() + "@example.org"
+            settings.appleMailAccountID = name
             try await client.storeAccount(settings)
             let account = try XCTUnwrap(UUID(uuidString: settings.id))
+            let validity = try await client.transport(settings.id).inventory(folder: "INBOX").uidValidity
             let messages = index == 0 ? [("Saturday walk", "Alex Rivera", "Shall we meet at the west entrance?"),
                                          ("Library reminder", "City Library", "Your reservation is ready to collect.")]
                                       : [("December proof", "Iris Vale", "The revised cover is ready for review.")]
@@ -59,16 +101,82 @@ final class ScreenTests: XCTestCase {
                 let uid = UInt32(offset + 1)
                 let stamp = Calendar.current.startOfDay(for: .now).addingTimeInterval(Double(36_000 - index * 600 - offset * 1200))
                 _ = try await client.cache(RemoteMessage(uid: uid, subject: item.0,
-                    sender: item.1 + " <hello@example.org>", date: stamp, text: item.2),
-                    in: MailLocation(account, "INBOX", 1, uid), body: true, historical: true)
+                    sender: item.1 + " <hello@example.org>", date: stamp, messageID: "<\(name)-\(uid)@example.org>", text: item.2),
+                    in: MailLocation(account, "INBOX", validity, uid), body: true, historical: true)
             }
         }
-        let desk = Desk(client: client)
+        let desk = Desk(client: client, pasteboard: pasteboard)
         desk.starting = false
         desk.location = .mail(.inbox)
         await desk.refreshList()
         XCTAssertEqual(client.state.messages.count, 3)
         return (client, desk)
+    }
+
+    func testMailboxMenuCopiesRightClickedEmailAsAIContext() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let (client, desk) = try await twoInboxWorkspace(in: directory, pasteboard: pasteboard)
+        // AppKit releases the menu and hosting view asynchronously. Wait for their database handles.
+        addTeardownBlock { [weak client] in
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while client != nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            if client == nil { try FileManager.default.removeItem(at: directory) }
+        }
+        let host = NSHostingController(rootView: Workspace().environmentObject(client).environmentObject(desk).withFixtureContacts())
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        defer {
+            window.contentViewController = nil
+            window.close()
+        }
+        window.setContentSize(NSSize(width: 1200, height: 720))
+        window.makeKeyAndOrderFront(nil)
+        func table() -> NSTableView? {
+            host.view.layoutSubtreeIfNeeded()
+            return descendant(NSTableView.self, in: host.view) { $0.numberOfRows == 4 && $0.bounds.width > 240 }
+        }
+        try await waitForReader("the inbox messages") { table() != nil }
+        let list = try XCTUnwrap(table())
+        list.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        try await waitForReader("the open email") { client.state.selected?.subject == "Saturday walk" }
+        let row = list.rect(ofRow: 2)
+        let location = list.convert(NSPoint(x: row.midX, y: row.midY), to: nil)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: location,
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        let menu = try XCTUnwrap(list.menu(for: event))
+        menu.update()
+        let item = try XCTUnwrap(menu.item(withTitle: "Copy as AI Context"))
+        menu.performActionForItem(at: menu.index(of: item))
+        try await waitForReader("the clipboard confirmation") { desk.contextCopyStatus == .copied }
+        XCTAssertNil(desk.failure)
+        let markdown = try XCTUnwrap(pasteboard.string(forType: .string))
+        XCTAssertTrue(markdown.hasPrefix("# Email context"))
+        XCTAssertTrue(markdown.contains("Iris Vale <hello@example.org>"))
+        XCTAssertTrue(markdown.contains("The revised cover is ready for review."))
+        XCTAssertFalse(markdown.contains("Saturday walk"))
+        XCTAssertEqual(client.state.selected?.subject, "Saturday walk")
+    }
+
+    func testCopyAIContextPreservesClipboardOnLoadFailure() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let (client, desk) = try await twoInboxWorkspace(in: directory, pasteboard: pasteboard)
+        var missing = try XCTUnwrap(client.state.messages.first)
+        missing.id = UUID().uuidString
+        pasteboard.setString("Previous clipboard text", forType: .string)
+        let changeCount = pasteboard.changeCount
+        await desk.copyAIContext(for: missing)
+        XCTAssertNotNil(desk.failure)
+        XCTAssertNil(desk.contextCopyStatus)
+        XCTAssertEqual(pasteboard.changeCount, changeCount)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Previous clipboard text")
     }
 
     func testTwoInboxesAtMinimumAndDefaultWindowSizes() async throws {
@@ -92,7 +200,7 @@ final class ScreenTests: XCTestCase {
         let (client, desk) = try await twoInboxWorkspace(in: directory)
         let personal = try XCTUnwrap(client.state.accounts.first { $0.settings.name == "Personal" })
         let scope = MailScope.accountInbox(accountID: personal.id)
-        let controller = NSHostingController(rootView: Workspace().environmentObject(client).environmentObject(desk))
+        let controller = NSHostingController(rootView: Workspace().environmentObject(client).environmentObject(desk).withFixtureContacts())
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         defer { window.close() }
@@ -124,15 +232,54 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(client.query, "")
         XCTAssertNil(client.listRisk)
         let message = try XCTUnwrap(client.state.messages.first)
-        try await client.perform(.open(message.id))
-        XCTAssertEqual(client.state.selected?.isRead, false)
-        try await client.repository.updateFlags(message.id, read: true, flagged: nil)
-        await desk.refreshList()
+        try await client.perform(.read(message.id, true))
         XCTAssertEqual(client.state.messages.count, 1)
         XCTAssertEqual(client.state.unreadTodayByAccount[personal.id], 1)
         let name = NSPoint(x: row.rect.midX, y: row.rect.midY)
         try click(at: row.table.convert(name, to: nil), in: window)
         try await waitForReader("the full Personal inbox") { !desk.unreadToday && client.state.messages.count == 2 }
+    }
+
+    func testOpeningUnreadMailKeepsTheMessageInTheReader() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (client, desk) = try await twoInboxWorkspace(in: directory)
+        let personal = try XCTUnwrap(client.state.accounts.first { $0.settings.name == "Personal" })
+        desk.openInbox(.accountInbox(accountID: personal.id), unreadOnly: true)
+        await desk.refreshList()
+        let message = try XCTUnwrap(client.state.messages.first)
+        let controller = NSHostingController(rootView: Workspace().environmentObject(client).environmentObject(desk).withFixtureContacts())
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 1200, height: 720))
+        window.makeKeyAndOrderFront(nil)
+        func inboxTable() -> NSTableView? {
+            controller.view.layoutSubtreeIfNeeded()
+            return descendant(NSTableView.self, in: controller.view) { $0.bounds.width > 260 && $0.numberOfRows == 3 }
+        }
+        try await waitForReader("two unread messages") { inboxTable() != nil }
+        let list = try XCTUnwrap(inboxTable())
+        list.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        try await waitForReader("the opened message to leave Unread today") {
+            controller.view.layoutSubtreeIfNeeded()
+            return client.state.selected?.id == message.id && client.state.selected?.isRead == true &&
+                client.state.messages.count == 1 && list.numberOfRows == 2
+        }
+        try await waitForReader("the opened message to stay visible in the reader") {
+            controller.view.layoutSubtreeIfNeeded()
+            return self.descendant(NSScrollView.self, in: controller.view) {
+                $0.bounds.width > 300 && $0.convert($0.bounds, to: controller.view).midX > controller.view.bounds.width * 0.6
+            } != nil
+        }
+        XCTAssertEqual(client.state.selected?.body, "Shall we meet at the west entrance?")
+        XCTAssertEqual(client.state.messages.first?.subject, "Library reminder")
+        XCTAssertEqual(client.state.unreadTodayByAccount[personal.id], 1)
+        try await client.perform(.read(message.id, false))
+        try await waitForReader("the manually unread message to return to the list") {
+            list.numberOfRows == 3 && client.state.unreadTodayByAccount[personal.id] == 2
+        }
+        XCTAssertEqual(client.state.selected?.isRead, false)
     }
 
     func testFilingReviewShowsGroupedExamplesAndSavedRules() async throws {
@@ -179,8 +326,16 @@ final class ScreenTests: XCTestCase {
         client.environment.codexStatus = { .unavailable }
         client.environment.getPassword = { _ in throw MailTransportError.missingPassword }
         let fetch = Mutex((started: false, cancelled: false))
+        let writes = Mutex<[Bool]>([])
         let transport = AppleMailTransport(accountID: "test", address: "owner@example.invalid") { request in
             if request.op == "inventory" { return Data(#"{"ok":true,"value":[1,2]}"#.utf8) }
+            if request.op == "setFlags" {
+                XCTAssertEqual(request.uid, 2)
+                XCTAssertNil(request.flagged)
+                let read = try XCTUnwrap(request.read)
+                writes.withLock { $0.append(read) }
+                return Data(#"{"ok":true,"value":true}"#.utf8)
+            }
             guard request.op == "fetch" else { throw MailTransportError.missingMessage }
             fetch.withLock { $0.started = true }
             do { try await Task.sleep(for: .seconds(30)) }
@@ -196,9 +351,10 @@ final class ScreenTests: XCTestCase {
         let validity = try await transport.inventory(folder: "INBOX").uidValidity
         let day = Date(timeIntervalSince1970: 1_800_000_000)
         _ = try await client.cache(RemoteMessage(uid: 1, subject: "First subject", sender: "maya@example.invalid",
-            date: day, text: "Indexed preview"), in: MailLocation(accountID, "INBOX", validity, 1), body: false, historical: true)
+            date: day, messageID: "<first@example.invalid>", text: "Indexed preview"),
+            in: MailLocation(accountID, "INBOX", validity, 1), body: false, historical: true)
         let cached = try await client.cache(RemoteMessage(uid: 2, subject: "Second subject", sender: "lee@example.invalid",
-            date: day.addingTimeInterval(-60), text: "Cached second message"),
+            date: day.addingTimeInterval(-60), messageID: "<second@example.invalid>", text: "Cached second message"),
             in: MailLocation(accountID, "INBOX", validity, 2), body: true, historical: true)
         let desk = Desk(client: client)
         desk.starting = false
@@ -223,10 +379,17 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(fetch.withLock { $0.started })
         XCTAssertEqual(list.selectedRow, 1)
         list.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
-        try await waitForReader("the cached message and cancellation of the earlier fetch") {
-            client.state.selected?.id == cached && fetch.withLock { $0.cancelled }
+        try await waitForReader("the cached message to be marked read and the earlier fetch to be cancelled") {
+            client.state.selected?.id == cached && client.state.selected?.isRead == true &&
+                fetch.withLock { $0.cancelled } && writes.withLock { $0 == [true] }
         }
         XCTAssertEqual(client.state.selected?.body, "Cached second message")
+        XCTAssertEqual(client.state.messages.map(\.isRead), [false, true])
+        try await client.perform(.read(cached, false))
+        await desk.refreshList()
+        XCTAssertEqual(client.state.selected?.isRead, false)
+        XCTAssertEqual(client.state.messages.map(\.isRead), [false, false])
+        XCTAssertEqual(writes.withLock { $0 }, [true, false])
         XCTAssertNil(desk.failure)
     }
 
@@ -338,6 +501,79 @@ final class ScreenTests: XCTestCase {
                          width: 720, height: 480, name: "Writing an email summary")
         try await render(Reader(message: message).environmentObject(client).environmentObject(desk),
                          width: 460, height: 480, name: "Summary progress beside compact Details")
+    }
+
+    func testForegroundHandoffRequiresExclusiveStoreOwnershipAndIsolatesLibraries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = root.appendingPathComponent("Shared")
+        let other = root.appendingPathComponent("Other")
+        var worker: AlertStoreLease? = try XCTUnwrap(AlertStoreLease.acquire(in: library))
+        XCTAssertFalse(try AlertStoreLease.foregroundRequested(in: library))
+        do {
+            let foreground = try XCTUnwrap(AlertStoreLease.claimForeground(in: library))
+            defer { withExtendedLifetime(foreground) {} }
+            XCTAssertTrue(try AlertStoreLease.foregroundRequested(in: library))
+            XCTAssertFalse(try AlertStoreLease.foregroundRequested(in: other))
+            XCTAssertNil(try AlertStoreLease.claimForeground(in: library))
+            XCTAssertNotNil(worker)
+            XCTAssertNil(try AlertStoreLease.acquire(in: library))
+            worker = nil
+            let owner = try XCTUnwrap(AlertStoreLease.acquire(in: library))
+            try withExtendedLifetime(owner) {
+                let second = try AlertStoreLease.acquire(in: library)
+                XCTAssertNil(second)
+            }
+        }
+        XCTAssertFalse(try AlertStoreLease.foregroundRequested(in: library))
+        XCTAssertNotNil(try AlertStoreLease.acquire(in: library))
+    }
+
+    func testBackgroundServiceYieldsToForegroundOutsideItsOwnBundle() async throws {
+        let products = Bundle(for: ScreenTests.self).bundleURL.deletingLastPathComponent()
+        let helper = products.appendingPathComponent("Daymail.app/Contents/Library/LoginItems/DaymailMailService.app/Contents/MacOS/DaymailMailService")
+        try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: helper.path), "Build the Daymail scheme with its embedded service.")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let tag = SHA256.hash(data: Data(directory.standardizedFileURL.path.utf8)).prefix(8)
+            .map { String(format: "%02x", $0) }.joined()
+        let domain = MailAlertService.mainID + ".fixture." + tag
+        let helperDomain = MailAlertService.id + ".fixture." + tag
+        let defaults = UserDefaults.standard
+        defaults.setPersistentDomain([MailAlertService.enabledKey: true, MailAlertService.backgroundKey: true], forName: domain)
+        defaults.setPersistentDomain(["backgroundRegistrationApproved": true], forName: helperDomain)
+        defaults.synchronize()
+        defer {
+            defaults.removePersistentDomain(forName: domain)
+            defaults.removePersistentDomain(forName: helperDomain)
+        }
+
+        let service = Process()
+        service.executableURL = helper
+        let sessionKeys = ["HOME", "USER", "LOGNAME", "TMPDIR", "PATH", "LANG", "LC_CTYPE", "__CF_USER_TEXT_ENCODING"]
+        service.environment = ProcessInfo.processInfo.environment.filter { sessionKeys.contains($0.key) }
+        // The test runner represents a new owner outside the service's installation.
+        service.arguments = ["--daymail-data-directory", directory.path, "--daymail-alert-main-pid", String(getpid())]
+        try service.run()
+        defer { if service.isRunning { service.terminate(); service.waitUntilExit() } }
+        let database = directory.appendingPathComponent("Mail.sqlite")
+        for _ in 0..<100 where service.isRunning && !FileManager.default.fileExists(atPath: database.path) {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: database.path))
+        XCTAssertNil(try AlertStoreLease.acquire(in: directory))
+        let claim = try XCTUnwrap(AlertStoreLease.claimForeground(in: directory))
+        defer { withExtendedLifetime(claim) {} }
+        for _ in 0..<60 where service.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+        guard !service.isRunning else { return XCTFail("The previous service kept its listener.") }
+        XCTAssertEqual(service.terminationStatus, 0)
+        var owner: AlertStoreLease?
+        for _ in 0..<30 where owner == nil {
+            owner = try AlertStoreLease.acquire(in: directory)
+            if owner == nil { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        XCTAssertNotNil(owner, "The old background worker kept the library locked.")
     }
 
     func testAlertPreferencesUseStandardDefaultsInMainAppAndIsolateTestStores() {
@@ -821,6 +1057,9 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(laterProfile?.history.map(\.sourceID), [first])
         try await render(Reader(message: laterMessage).environmentObject(client).environmentObject(desk),
                          width: 820, height: 560, name: "Earlier exchange from another thread")
+        // The full reader marked the first message read. Start the profile preview
+        // with an unread source so we can verify that the preview leaves it alone.
+        try await client.repository.updateFlags(first, read: false, flagged: nil)
         try await render(ProfileSource(accountID: account.id, id: first).environmentObject(client),
                          width: 560, height: 440, name: "Contact history source")
         XCTAssertEqual(client.state.selected?.id, later)
@@ -1117,6 +1356,9 @@ final class ScreenTests: XCTestCase {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(.background)
             .environmentObject(client)
         try await render(history, width: 330, height: 600, name: "Press proof history dark", appearance: .darkAqua)
+        if ProcessInfo.processInfo.environment["DAYMAIL_TEST_ARTIFACTS"] != nil {
+            try await captureExpandedProofHistory(history)
+        }
         try await render(ProfileSource(accountID: account.id, id: ids[3]).background(Color(nsColor: .windowBackgroundColor)).environmentObject(client),
                          width: 560, height: 390, name: "Press proof source dark", appearance: .darkAqua)
         desk.reply(to: selected, mode: .reply)
@@ -1143,6 +1385,156 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(editor.draft, draft)
         try await render(Composer(editor: editor).environmentObject(client), width: 960, height: 690,
                          name: "Press proof reply revision dark", appearance: .darkAqua, doubleResolution: true)
+    }
+
+    private func captureExpandedProofHistory<V: View>(_ history: V) async throws {
+        let rect = NSRect(x: 0, y: 0, width: 330, height: 600)
+        let contentHeight = Mutex<CGFloat>(0)
+        let content = history.withFixtureContacts()
+            .frame(width: rect.width).fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                contentHeight.withLock { $0 = height }
+            }
+            .frame(width: rect.width, height: rect.height, alignment: .topLeading).background(.background)
+        let window = NSWindow(contentRect: rect, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        defer { window.close() }
+        let host = NSHostingView(rootView: content)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        host.layoutSubtreeIfNeeded()
+        // The text and disclosure settle at 260 pt in the 330-point fixture.
+        // Confirm that the real panel grows when its disclosure is opened.
+        try await waitForReader("the collapsed sender history") {
+            contentHeight.withLock { (241...280).contains($0) }
+        }
+        let y = host.isFlipped ? host.bounds.minY + 241 : host.bounds.maxY - 241
+        try click(at: host.convert(NSPoint(x: 20, y: y), to: nil), in: window)
+        try await waitForReader("the two additional source-linked exchanges") {
+            contentHeight.withLock { $0 > 370 }
+        }
+        // SwiftUI reports the final layout before its disclosure animation
+        // has finished drawing the newly revealed source links.
+        try await Task.sleep(for: .milliseconds(500))
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        try exportScreenshot(of: host, rect: host.bounds, name: "Press proof expanded history dark", doubleResolution: true)
+    }
+
+    func testAccountProfileWizardFromSettings() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let client = MailClient(directory: directory)
+        client.environment.schedulesBackgroundWork = false
+        client.environment.getPassword = { _ in throw MailTransportError.missingPassword }
+        client.environment.appleMailAccounts = { [] }
+        client.environment.codexStatus = { .unavailable }
+        try await client.perform(.start)
+        let provider = SyntheticProfileProvider()
+        client.intelligence = try IntelligenceEngine(directory: directory.appending(path: "AI"),
+            embedded: EmbeddedModel(directory: directory), local: provider, cloud: provider, codex: provider)
+        var account = AccountSettings()
+        account.name = "Synthetic"
+        account.address = "owner@example.org"
+        account.appleMailAccountID = "synthetic"
+        account.mode = .local
+        account.summaryBasePrompt = "Manual summary"
+        account.replyBasePrompt = "Manual reply"
+        try await client.storeAccount(account)
+        let id = try XCTUnwrap(UUID(uuidString: account.id))
+        for (index, text) in ["Hi,\nPlease send me the file by tomorrow.", "Hi,\nPlease let me know when the order arrives."].enumerated() {
+            let uid = UInt32(index + 1)
+            _ = try await client.cache(RemoteMessage(uid: uid, subject: "Example", sender: account.address,
+                date: .now, text: text), in: MailLocation(id, "Sent", 1, uid), body: true, historical: true)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 510, height: 620),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        func openSettings(_ settings: AccountSettings) async throws {
+            let host = NSHostingView(rootView: AccountEditor(settings: settings).environmentObject(client))
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+            try await Task.sleep(for: .milliseconds(350))
+            host.layoutSubtreeIfNeeded()
+            if let scroll = descendant(NSScrollView.self, in: host), let document = scroll.documentView {
+                document.scrollToVisible(NSRect(x: 0, y: document.bounds.maxY - 5, width: 1, height: 5))
+            }
+        }
+        // SwiftUI buttons are drawn by the hosting view. Locate labels only within
+        // this synthetic window, then send real pointer events to the controls.
+        func press(_ title: String) async throws {
+            try await Task.sleep(for: .milliseconds(500))
+            let current = window.attachedSheet ?? window
+            let surface = try XCTUnwrap(current.contentView)
+            surface.layoutSubtreeIfNeeded()
+            let frame = surface.bounds
+            try exportScreenshot(of: surface, rect: frame, name: "Profile " + title, doubleResolution: true)
+            let bitmap = try XCTUnwrap(surface.bitmapImageRepForCachingDisplay(in: frame))
+            surface.cacheDisplay(in: frame, to: bitmap)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["en-US"]
+            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
+            let labels = request.results?.compactMap { $0.topCandidates(1).first } ?? []
+            let label = try XCTUnwrap(labels.last { $0.string.localizedCaseInsensitiveContains(title) }, title)
+            let range = try XCTUnwrap(label.string.range(of: title, options: .caseInsensitive))
+            let bounds = try XCTUnwrap(label.boundingBox(for: range)).boundingBox
+            let y = surface.isFlipped ? 1 - bounds.midY : bounds.midY
+            let point = NSPoint(x: bounds.midX * frame.width, y: y * frame.height)
+            try click(at: surface.convert(point, to: nil), in: current)
+        }
+        try await openSettings(account)
+        try await press("Build Writing Style Guide")
+        try await press("Review Privacy")
+        try await press("Run on This Mac")
+        try await waitForReader("editable guide") {
+            guard let surface = window.attachedSheet?.contentView else { return false }
+            return self.descendant(NSTextView.self, in: surface) { $0.isEditable && $0.string.contains("Warm and clear.") } != nil
+        }
+        let surface = try XCTUnwrap(window.attachedSheet?.contentView)
+        let editor = try XCTUnwrap(descendant(NSTextView.self, in: surface) { $0.isEditable && $0.string.contains("Warm and clear.") })
+        editor.insertText("Edited guide. ", replacementRange: NSRange(location: 0, length: 0))
+        try await press("Use in Account Settings")
+        try await waitForReader("settings sheet") { window.attachedSheet == nil }
+        XCTAssertNil(client.accounts[account.id]?.settings[profile: .writing])
+        try await press("Save Account")
+        try await waitForReader("guide saved") { client.accounts[account.id]?.settings[profile: .writing] != nil }
+        let saved = try XCTUnwrap(client.accounts[account.id]?.settings)
+        XCTAssertTrue(saved[profile: .writing]?.contains("Warm and clear.") == true)
+        XCTAssertTrue(saved[profile: .writing]?.hasPrefix("Edited guide.") == true)
+        XCTAssertEqual(saved.replyBasePrompt, account.replyBasePrompt)
+        XCTAssertEqual(saved.summaryBasePrompt, account.summaryBasePrompt)
+        try await render(Form { AccountAIContext(settings: .constant(saved), analyze: { _ in }) }.formStyle(.grouped),
+                         width: 510, height: 1120, name: "Applied writing guide and manual prompts")
+
+        var support = AccountSettings()
+        support.name = "Support"
+        support.address = "support@example.org"
+        support.appleMailAccountID = "synthetic-support"
+        support.mode = .codex
+        try await client.storeAccount(support)
+        let supportID = try XCTUnwrap(UUID(uuidString: support.id))
+        for (index, text) in ["Can you raise the PDF upload limit?", "Could you increase my file size limit?"].enumerated() {
+            let uid = UInt32(index + 1)
+            _ = try await client.cache(RemoteMessage(uid: uid, subject: "Example", sender: "user@example.org",
+                date: .now, text: text + " private-marker"), in: MailLocation(supportID, "INBOX", 1, uid),
+                body: true, historical: true)
+        }
+        try await openSettings(support)
+        try await press("Analyze Mailbox")
+        try await press("Review Privacy")
+        let before = await provider.requests
+        XCTAssertEqual(before, 0)
+        try await press("Send Counts and Analyze Once")
+        try await press("Use in Account Settings")
+        try await waitForReader("mailbox settings") { window.attachedSheet == nil }
+        try await press("Save Account")
+        try await waitForReader("mailbox context saved") { client.accounts[support.id]?.settings[profile: .mailbox] != nil }
+        let after = await provider.requests
+        XCTAssertEqual(after, 1)
+        XCTAssertNil(client.accounts[support.id]?.settings[profile: .writing])
+        XCTAssertEqual(client.accounts[account.id]?.settings, saved)
     }
 
     func testAccountContextSettingsAndReplyComposerRender() async throws {
@@ -1231,6 +1623,9 @@ final class ScreenTests: XCTestCase {
 
     func testStoppedAndTimedOutRepliesCanBeRetriedBeforeProviderReturns() async throws {
         for stopManually in [true, false] {
+            let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let client = MailClient(directory: directory)
             var draft = ComposeDraft()
             draft.inReplyToID = "synthetic-parent"
             draft.body = "My own words."
@@ -1240,7 +1635,9 @@ final class ScreenTests: XCTestCase {
             let observe = editor.$failure.compactMap { $0 }.sink { _ in ended.fulfill() }
             var suspended: CheckedContinuation<ReplySuggestion, Never>?
             let task = try XCTUnwrap(editor.requestReply("Please shorten it.",
-                timeout: stopManually ? .seconds(120) : .milliseconds(50)) { _ in
+                timeout: stopManually ? .seconds(120) : .milliseconds(50), onTimeout: { request in
+                    client.recordReplyTimeout(messageID: request.messageID, accountID: request.accountID)
+                }) { _ in
                 await withCheckedContinuation { continuation in
                     suspended = continuation
                     started.fulfill()
@@ -1254,6 +1651,8 @@ final class ScreenTests: XCTestCase {
             XCTAssertTrue(task.isCancelled)
             let failure = try XCTUnwrap(editor.failure)
             XCTAssertTrue(failure.message.contains(stopManually ? "stopped" : "too long"))
+            let errors = try await client.recentDiagnostics(errorsOnly: true)
+            XCTAssertEqual(errors.map(\.event), stopManually ? [] : ["Reply timed out"])
             let replacement = try XCTUnwrap(editor.beginReply(instruction: failure.request.instruction))
             suspended?.resume(returning: ReplySuggestion(body: "Obsolete", notices: []))
             await task.value
@@ -2052,6 +2451,67 @@ final class ScreenTests: XCTestCase {
         try await render(preview, width: 820, height: 540, name: "Triage dark", appearance: .darkAqua)
     }
 
+    func testLastMessagePreviewBeforeNextDay() async throws {
+        let client = MailClient(directory: FileManager.default.temporaryDirectory)
+        let desk = Desk(client: client)
+        let today = Calendar.current.startOfDay(for: .now)
+        var first = MessageItem()
+        first.sender = "Harbor Books"
+        first.subject = "Your reservation is ready"
+        first.snippet = "You can pick up your book this week."
+        first.date = today.addingTimeInterval(3600)
+        first.riskBand = .safe
+        var last = MessageItem()
+        last.sender = "Studio Notes"
+        last.subject = "New workshop dates, speaker introductions and the full program for next month"
+        last.date = today
+        last.riskBand = .safe
+        var previous = MessageItem()
+        previous.sender = "Delivery Desk"
+        previous.senderAddress = "hello@notification-center.account-services.unrelated.example"
+        previous.subject = "Parcel update"
+        previous.conversationCount = 52
+        previous.date = today.addingTimeInterval(-3600)
+        previous.riskBand = .suspicious
+        for width in [475, 270] {
+            client.state.messages = [first, last, previous]
+            let list = MessageList(selection: .constant(first.id), scope: .inbox)
+                .environmentObject(client).environmentObject(desk)
+            let host = NSHostingView(rootView: list)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 440),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.appearance = NSAppearance(named: width == 475 ? .darkAqua : .aqua)
+            window.contentView = host
+            window.orderFront(nil)
+            try await waitForReader("the two days of mail") {
+                self.descendant(NSTableView.self, in: host)?.numberOfRows == 5
+            }
+            let table = try XCTUnwrap(descendant(NSTableView.self, in: host))
+            // Today, two messages, Yesterday, one warning. A header can arrive before its body.
+            host.layoutSubtreeIfNeeded()
+            let previewHeight = table.rect(ofRow: 1).height
+            let nextDayOrigin = table.rect(ofRow: 3).minY
+            XCTAssertEqual(table.rect(ofRow: 2).height, previewHeight, accuracy: 1)
+            client.state.messages[1].snippet = "View the schedule and choose your favorite sessions before registration opens."
+            try await Task.sleep(for: .milliseconds(150))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(table.rect(ofRow: 2).height, previewHeight, accuracy: 1)
+            XCTAssertEqual(table.rect(ofRow: 3).minY, nextDayOrigin, accuracy: 1)
+            try exportScreenshot(of: host, rect: host.bounds, name: "Rows \(width) preview", doubleResolution: false)
+
+            // A warning must still grow to fit a wrapped sender domain.
+            client.state.messages[1].riskBand = .suspicious
+            client.state.messages[1].senderAddress = previous.senderAddress
+            try await waitForReader("the complete sender domain") {
+                host.layoutSubtreeIfNeeded()
+                return table.rect(ofRow: 2).height == table.rect(ofRow: 4).height
+            }
+            if width == 270 { XCTAssertGreaterThan(table.rect(ofRow: 2).height, previewHeight) }
+        }
+    }
+
     func testSmartTagIconsInMessageRows() async throws {
         let client = MailClient(directory: FileManager.default.temporaryDirectory)
         let desk = Desk(client: client)
@@ -2271,7 +2731,7 @@ final class ScreenTests: XCTestCase {
 
     private func exportScreenshot(of host: NSView, rect: NSRect, name: String, doubleResolution: Bool) throws {
         let bitmap: NSBitmapImageRep
-        if doubleResolution {
+        if doubleResolution || ProcessInfo.processInfo.environment["DAYMAIL_RETINA_FIXTURES"] == "1" {
             bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(rect.width * 2),
                 pixelsHigh: Int(rect.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                 isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
@@ -2291,5 +2751,151 @@ final class ScreenTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+extension ScreenTests {
+    /// A native product-page window, captured from this test process with an isolated fictional mailbox.
+    func testProductPageWorkspaceHero() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let client = MailClient(directory: folder)
+        client.environment.schedulesBackgroundWork = false
+        client.environment.getPassword = { _ in throw MailTransportError.missingPassword }
+        client.environment.codexStatus = { .unavailable }
+        client.environment.makeTransport = { _ in throw MailTransportError.missingPassword }
+        client.environment.appleMailAccounts = { [] }
+        try await client.perform(.start)
+        var studio = AccountSettings()
+        studio.name = "Field Notes"
+        studio.address = "rowan@fieldnotes.example"
+        studio.sentFolder = "Sent"
+        var personal = AccountSettings()
+        personal.name = "Personal"
+        personal.address = "rowan@post.example"
+        try await client.storeAccount(studio)
+        try await client.storeAccount(personal)
+        let studioID = try XCTUnwrap(UUID(uuidString: studio.id))
+        let personalID = try XCTUnwrap(UUID(uuidString: personal.id))
+        let iris = ProfileParticipant(address: "iris@alderpress.example", displayName: "Iris Vale", detail: "Production editor at Alder Press")
+        let today = Calendar.current.startOfDay(for: .now).addingTimeInterval(10 * 3600)
+        var summaries: [String: String] = [:]
+        func seed(_ uid: UInt32, _ subject: String, from sender: String, to recipient: String, account: UUID,
+                  hoursAgo: Double, folder: String = "INBOX", references: [String] = [], text: String,
+                  summary: String, tags: [SmartTag] = [], risky: Bool = false) async throws -> String {
+            let message = RemoteMessage(uid: uid, subject: subject, sender: sender, to: [recipient],
+                date: today.addingTimeInterval(-hoursAgo * 3600), messageID: "<hero-\(uid)@fieldnotes.example>",
+                references: references, text: text)
+            let id = try await client.cache(message, in: MailLocation(account, folder, 1, uid), body: true, historical: true)
+            let assessment = Data(#"{"result":{"version":1,"risk":"ordinary","importance":"normal","actionNeeded":true,"category":"Work","explanation":"Routine correspondence.","reviewReasons":[],"source":"local","processingComplete":true}}"#.utf8)
+            let warning = Data(#"{"result":{"version":1,"risk":"suspicious","importance":"normal","actionNeeded":false,"category":"Delivery","explanation":"The sender domain differs from the claimed delivery service.","reviewReasons":[],"source":"local","processingComplete":true}}"#.utf8)
+            try await client.repository.analyze(id, result: risky ? warning : assessment, attention: !tags.isEmpty,
+                review: risky, riskBand: risky ? .suspicious : .safe, smartTags: tags)
+            summaries[id] = summary
+            return id
+        }
+        let fromIris = "Iris Vale <\(iris.address)>"
+        _ = try await seed(1, "Cover stock", from: fromIris, to: studio.address, account: studioID, hoursAgo: 12,
+            text: "Let’s use the uncoated moss-green cover. The grain looks lovely on the field guide.",
+            summary: "Iris chose uncoated moss-green stock for the field guide cover.")
+        _ = try await seed(2, "Proof delivery", from: fromIris, to: studio.address, account: studioID, hoursAgo: 24,
+            text: "Could you send all six proof pages as one PDF? I’d like to check the spreads in order.",
+            summary: "Iris asked for one six-page PDF to check the spreads in order.")
+        _ = try await seed(3, "The field guide proof", from: "Rowan Bell <\(studio.address)>", to: iris.address,
+            account: studioID, hoursAgo: 19, folder: "Sent", text: "The six-page PDF is ready. Could you check the cover before the press run?",
+            summary: "Rowan sent the proof and asked Iris to check the cover.")
+        _ = try await seed(4, "Your paper samples are on their way", from: "Folio Supply <orders@folio.example>",
+            to: studio.address, account: studioID, hoursAgo: 3, text: "The seed paper and linen swatches have left the bindery.",
+            summary: "Folio shipped the sample pack.", tags: [.delivery])
+        _ = try await seed(5, "Sketch walk along the river", from: "Alex Rivera <alex@sketchclub.example>",
+            to: personal.address, account: personalID, hoursAgo: 2, text: "Meet by the stone bridge and bring your sketchbook.",
+            summary: "The sketch group meets at the stone bridge.")
+        _ = try await seed(6, "A few things worth printing", from: "The Margin <letters@margin.example>",
+            to: studio.address, account: studioID, hoursAgo: 1.5, text: "This week’s letter visits a little letterpress workshop by the sea.",
+            summary: "The Margin visits a coastal letterpress studio.", tags: [.newsletter])
+        _ = try await seed(7, "Parcel on hold", from: "Parcel Desk <service@parcel-update.example>",
+            to: personal.address, account: personalID, hoursAgo: 1, text: "The delivery notice asks for a redelivery fee.",
+            summary: "The delivery notice uses an unrelated sending domain.", risky: true)
+        let selected = try await seed(8, "Re: The field guide proof", from: fromIris, to: studio.address,
+            account: studioID, hoursAgo: 0, references: ["<hero-3@fieldnotes.example>"],
+            text: "The moss-green cover looks beautiful, Rowan. The uncoated stock was a good choice, and all six pages are in the right order.\n\nShall I reserve Friday’s press slot?\n\nIris",
+            summary: "Iris approved the cover and all six pages. She asks whether to book Friday’s press slot.", tags: [.important])
+        for job in try await client.repository.profileIndexBatch(limit: 20) {
+            let people = job.message.location.account == studioID && [1, 2, 3, 8].contains(job.message.location.uid) ? [iris] : []
+            _ = try await client.repository.finishProfileIndex(job, participants: people)
+        }
+        while let job = try await client.repository.nextProfileSummary(now: .now, cachedOnly: true) {
+            let saved = try await client.repository.finishProfileSummary(job, summary: try XCTUnwrap(summaries[job.message.id]))
+            XCTAssertTrue(saved)
+        }
+        for _ in 0..<(summaries.count * 2) {
+            guard let job = try await client.repository.nextMailSummary(now: .now, cachedOnly: true, includeHistorical: true) else { break }
+            let text: String
+            switch job {
+            case .message(let turn): text = try XCTUnwrap(summaries[turn.message.id])
+            case .conversation(let thread): text = thread.singleMessageSummary ?? "Iris approved the six-page proof and can reserve Friday’s press slot."
+            }
+            let saved = try await client.repository.finishMailSummary(job, summary: text)
+            XCTAssertTrue(saved)
+        }
+        let desk = Desk(client: client)
+        desk.starting = false
+        desk.location = .mail(.inbox)
+        await desk.refreshList()
+        let suite = "Daymail.ProductHero." + UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        preferences.set(true, forKey: "sidebar.smartTags")
+        let ui = Workspace().environmentObject(client).environmentObject(desk).defaultAppStorage(preferences)
+            .environment(\.phonebookLookup, { address, _ in
+                address == "iris@alderpress.example" ? .match(PhonebookContact(name: "Iris Vale", jobTitle: "Production editor", organization: "Alder Press")) : .noMatch
+            }).environment(\.colorScheme, .dark)
+        let controller = NSHostingController(rootView: ui)
+        controller.sceneBridgingOptions = [.toolbars]
+        let window = NSWindow(contentViewController: controller)
+        window.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable])
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 1380, height: 750))
+        if let screen = NSScreen.screens.max(by: { $0.backingScaleFactor < $1.backingScaleFactor }) {
+            window.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - window.frame.width / 2,
+                                          y: screen.visibleFrame.midY - window.frame.height / 2))
+        }
+        window.makeKeyAndOrderFront(nil)
+        let host = controller.view
+        func listTable() -> NSTableView? {
+            descendant(NSTableView.self, in: host) { $0.bounds.width > 255 && $0.numberOfRows >= 6 }
+        }
+        try await waitForReader("the populated synthetic inbox") { listTable() != nil && client.state.messages.first?.id == selected }
+        let list = try XCTUnwrap(listTable())
+        list.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        try await waitForReader("the open proof and its prepared recaps") {
+            client.state.selected?.id == selected && client.state.threadSummaryProgress?.phase == .complete
+        }
+        guard let directory = ProcessInfo.processInfo.environment["DAYMAIL_TEST_ARTIFACTS"] else { return }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+        host.displayIfNeeded()
+        let ownWindows = try await SCShareableContent.currentProcess.windows
+        let source = try XCTUnwrap(ownWindows.first { $0.windowID == CGWindowID(window.windowNumber) })
+        let filter = SCContentFilter(desktopIndependentWindow: source)
+        let configuration = SCStreamConfiguration()
+        configuration.width = Int(source.frame.width * CGFloat(filter.pointPixelScale))
+        configuration.height = Int(source.frame.height * CGFloat(filter.pointPixelScale))
+        configuration.captureResolution = .best
+        configuration.showsCursor = false
+        configuration.ignoreShadowsSingleWindow = true
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        let png = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        XCTAssertGreaterThan(png.count, 100_000)
+        let name = "Daymail product window composite dark"
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let output = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try png.write(to: output.appending(path: name + ".png"), options: .atomic)
     }
 }

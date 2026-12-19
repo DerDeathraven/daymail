@@ -123,11 +123,13 @@ extension MailClient {
         do {
           switch try await analyzeMessage(row, reason: reason) {
           case .completed:
+            diagnose("Triage completed", account: row.location.account.uuidString, item: row.id)
             if reason == .archive { archived += 1 }
           case .unchanged:
             if reason == .archive && archiveDeferral == nil { archiveDeferral = "An older message will be retried later." }
             continue
           case .deferred(let message, let saved):
+            diagnose("Triage deferred", account: row.location.account.uuidString, item: row.id)
             if reason == .archive { archiveDeferral = message }
             else { state.status = message }
             if !saved { continue }
@@ -138,6 +140,7 @@ extension MailClient {
         } catch is CancellationError {
           break
         } catch {
+          diagnose("Triage retry", account: row.location.account.uuidString, item: row.id, error: error)
           // A disconnected account or stale server locator should not starve other accounts.
           guard try await repository.deferAnalysis(row, until: Date().addingTimeInterval(15 * 60), provisional: nil)
           else { continue }
@@ -150,7 +153,10 @@ extension MailClient {
         try await list()
         try await refreshAI()
       }
-    } catch { state.status = "Analysis paused. " + error.localizedDescription }
+    } catch {
+      diagnose("Analysis queue", error: error)
+      state.status = "Analysis paused. " + error.localizedDescription
+    }
     // A user can request a message during the last refresh or capacity sample.
     if analysisWakeRequested, !Task.isCancelled,
        ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue {
@@ -224,7 +230,8 @@ extension MailClient {
       proof, settings: settings, apiKey: apiKey(for: settings),
       ownerProvidedDestination: rule != nil, priorAssessment: prior.result,
       authorizeCloud: authorization([account], for: settings, validWhen: stillCurrent), summaryBasePrompt: context?.summaryBasePrompt,
-      replyBasePrompt: context?.replyBasePrompt, userInitiated: reason == .requested)
+      replyBasePrompt: context?.replyBasePrompt, userInitiated: reason == .requested,
+      mailboxPatterns: context?[profile: .mailbox])
     try Task.checkCancellation()
     guard stillCurrent() else { return .unchanged }
     // Keep an inconclusive first check of an alert candidate in the fresh work queue.
@@ -280,6 +287,7 @@ extension MailClient {
        let key = await contentKey(remote),
        try await repository.value(Bool.self, bucket: "filed-" + account, key: key) == nil {
       do { try await move(row.id, to: rule.destination, automatic: true) } catch {
+        diagnose("Automatic filing", account: account, item: row.id, error: error)
         try await log("Filing needs review", error.localizedDescription, message: row.id)
       }
     }
@@ -305,7 +313,10 @@ extension MailClient {
     if accounts[row.location.account.uuidString]?.settings.appleMailAccountID != nil && !mayCheckAppleMail() { return }
     do { _ = try await analyzeMessage(row, reason: .arrival) }
     catch is CancellationError { throw CancellationError() }
-    catch { try await repository.deferArchive(row.id, until: Date().addingTimeInterval(300)) }
+    catch {
+      diagnose("Notification assessment", account: row.location.account.uuidString, item: row.id, error: error)
+      try await repository.deferArchive(row.id, until: Date().addingTimeInterval(300))
+    }
   }
 
   /// Keep an initial review visible while Codex retries. Completed and unreadable legacy

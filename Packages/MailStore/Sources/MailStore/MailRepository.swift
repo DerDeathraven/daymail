@@ -7,6 +7,8 @@ public enum ArrivalAlertVerdict: Int, Sendable {
 /// Storage contract for the mail service. The adapter serializes metadata, content,
 /// full-text queries, triage state and the durable action journal.
 public protocol MailRepository: Actor {
+  func profileScan(account: UUID, since: Date, through: Date, sent: Bool) throws -> ProfileScan
+  func profilePage(_ scan: ProfileScan, before: Int64?) throws -> [ProfileRow]
   func unreadInboxCounts(on day: DateInterval) throws -> [String: Int]
   func filingCandidates(account: String?) throws -> [FilingCandidate]
   func promoteMailSummaries(for anchorID: String, held: Bool) throws -> Int
@@ -14,6 +16,15 @@ public protocol MailRepository: Actor {
   func nextPromotedMailSummary(now: Date, cachedOnly: Bool) throws -> MailSummaryWork?
   func nextMailSummary(now: Date, cachedOnly: Bool, includeHistorical: Bool, readerMessageIDs: [String]) throws -> MailSummaryWork?
   func finishMailSummary(_ work: MailSummaryWork, summary: String) throws -> Bool
+  func finishMailSummary(_ work: MailSummaryWork, summary: String, localNote: LocalMailNote?) throws -> Bool
+  func dotGrants() throws -> [DotGrant]
+  func setDotGrant(_ grant: DotGrant) throws
+  func revokeDotGrant(account: UUID) throws
+  func beginDotInventory(grant: DotGrant, folder: String, validity: UInt32, highUID: UInt32) throws
+  func dotChanges(grant: DotGrant, revision: String, cursor: String?, limit: Int) throws -> DotPage
+  func dotBrief(grant: DotGrant, revision: String, anchor: String) throws -> DotEvent
+  func saveDotDraft(_ change: JournalChange, grant: DotGrant, anchor: String, revision: String,
+                    expected: DotEvent) throws
   func deferMailSummary(_ work: MailSummaryWork, until: Date) throws
   func cachedMailSummaries(for row: IndexedMessage) throws -> CachedMailSummaries
   func profileIndexBatch(limit: Int) throws -> [ProfileIndexWork]

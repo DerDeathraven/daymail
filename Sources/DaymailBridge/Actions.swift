@@ -3,7 +3,7 @@ import MailStore
 import MailTransportKit
 import UniformTypeIdentifiers
 
-struct FlagIntent: Codable, Sendable {
+struct FlagIntent: Codable, Sendable, Equatable {
   let id: String
   let location: MailLocation
   var read: Bool?
@@ -11,17 +11,62 @@ struct FlagIntent: Codable, Sendable {
 }
 
 extension MailClient {
+  /// The full reader calls this once the selected body is on screen. Previews,
+  /// background downloads and other cards in a conversation never call it.
+  public func markDisplayedMessageRead(_ id: String) async {
+    guard let selected = state.selected, selected.id == id, !selected.isRead,
+          selected.bodyLoadError == nil, !selected.isServerDraft, !isAlertWorker else { return }
+    do {
+      let row = try await required(id)
+      guard !Task.isCancelled, selectionRequest == id, state.selected?.id == id,
+            row.location.account.uuidString == selected.accountID, row.location.folder == selected.folder,
+            row.isAnnoyanceHeld == selected.isAnnoyanceHeld, row.complete, !row.isConversationDraft,
+            !row.read, flagIntents[id]?.read == nil else { return }
+      // Once displayed, the write must survive the reader disappearing.
+      try await Task { try await self.changeFlags(row, read: true, flag: nil) }.value
+    } catch {
+      // Reading cached mail must still work offline. Sync retries the journaled change.
+      setSyncIssue(error.localizedDescription, account: selected.accountID, operation: "flags/" + id, cause: error)
+    }
+  }
+
   func flags(_ id: String, read: Bool?, flag: Bool?) async throws {
-    let r = try await required(id)
+    try await changeFlags(required(id), read: read, flag: flag)
+  }
+
+  private func changeFlags(_ r: IndexedMessage, read: Bool?, flag: Bool?) async throws {
+    let id = r.id
     let old = flagIntents[id]
     let intent = FlagIntent(
       id: id, location: r.location, read: read ?? old?.read, flag: flag ?? old?.flag)
     try await repository.put(intent, bucket: "flags", key: id)
     flagIntents[id] = intent
+    if let read {
+      // Persist the intent before publishing the local change, even offline.
+      try await repository.updateFlags(id, read: read, flagged: nil)
+      // The unread list may remove this row before it refreshes the conversation.
+      if state.selected?.id == id { state.selected?.isRead = read }
+      try await list()
+    }
     try await applyFlags(intent)
-    try await refreshVisible(id)
+    setSyncIssue(nil, account: r.location.account.uuidString, operation: "flags/" + id)
+    if flag != nil { try await list() }
   }
+
   func applyFlags(_ intent: FlagIntent) async throws {
+    // A manual reversal can arrive before the automatic read reaches the server.
+    // Keep provider writes in order and skip superseded retries.
+    while let prior = flagWrites[intent.id] { _ = try? await prior.value }
+    guard flagIntents[intent.id] == intent else { return }
+    let write = Task {
+      defer { flagWrites[intent.id] = nil }
+      try await sendFlags(intent)
+    }
+    flagWrites[intent.id] = write
+    try await write.value
+  }
+
+  private func sendFlags(_ intent: FlagIntent) async throws {
     let l = intent.location
     guard let record = try await repository.message(intent.id), record.location == l else {
       try await repository.remove(bucket: "flags", key: intent.id)
@@ -36,12 +81,12 @@ extension MailClient {
       try await service.setFlags(folder: l.folder, uidValidity: l.validity, uid: l.uid,
                                  isRead: intent.read, isFlagged: intent.flag)
     }
+    flagChangesDuringRefresh?.insert(intent.id)
+    guard flagIntents[intent.id] == intent else { return }
     try await repository.updateFlags(intent.id, read: intent.read, flagged: intent.flag)
-    if let latest = flagIntents[intent.id], latest.read == intent.read && latest.flag == intent.flag
-    {
-      try await repository.remove(bucket: "flags", key: intent.id)
-      flagIntents[intent.id] = nil
-    }
+    guard flagIntents[intent.id] == intent else { return }
+    try await repository.remove(bucket: "flags", key: intent.id)
+    if flagIntents[intent.id] == intent { flagIntents[intent.id] = nil }
   }
   func move(_ id: String, to folder: String, automatic: Bool) async throws {
     guard operationIDs.insert(id).inserted else {
@@ -196,6 +241,7 @@ extension MailClient {
     guard saveTokens[d.id] == token else { return }
     state.drafts.removeAll { $0.id == d.id }
     state.drafts.append(staged)
+    diagnose("Draft saved", account: d.accountID, item: d.id)
   }
   func discardDraft(_ id: String) async throws {
     saveTokens[id] = nil
@@ -227,19 +273,32 @@ extension MailClient {
         guard accounts[pending.draft.accountID] != nil else { continue }
         recoveringIDs.insert(pending.draft.id)
         do { try await synchronizeDraft(pending,recovering:true) }
-        catch { issues[pending.draft.accountID] = "Draft recovery: " + error.localizedDescription }
+        catch {
+          diagnose("Draft recovery", account: pending.draft.accountID, item: pending.draft.id, error: error)
+          issues[pending.draft.accountID] = "Draft recovery: " + error.localizedDescription
+        }
       }
-    } catch { state.status = error.localizedDescription; return }
+    } catch {
+      diagnose("Draft recovery", error: error)
+      state.status = error.localizedDescription
+      return
+    }
     for old in Array(draftCopies.values)
     where !state.drafts.contains(where: { $0.id == old.draft.id }) {
-      do { try await cleanCopy(old) } catch { issues[old.draft.accountID] = error.localizedDescription }
+      do { try await cleanCopy(old) } catch {
+        diagnose("Draft cleanup", account: old.draft.accountID, item: old.draft.id, error: error)
+        issues[old.draft.accountID] = error.localizedDescription
+      }
     }
     for draft in state.drafts where draftCopies[draft.id]?.draft != draft && !recoveringIDs.contains(draft.id) {
       guard accounts[draft.accountID]?.settings.appleMailAccountID == nil,
         let folder = roleFolder("drafts",account:draft.accountID) else { continue }
       do {
         try await synchronizeDraft(DraftAppend(draft:draft,folder:folder,revision:UUID()),recovering:false)
-      } catch { issues[draft.accountID] = "Draft sync: " + error.localizedDescription }
+      } catch {
+        diagnose("Draft upload", account: draft.accountID, item: draft.id, error: error)
+        issues[draft.accountID] = "Draft sync: " + error.localizedDescription
+      }
     }
     for account in accounts.keys { setSyncIssue(issues[account], account: account, operation: "drafts") }
   }
@@ -270,6 +329,7 @@ extension MailClient {
     if let job { changes.append(try JournalChange(put: job, bucket: "unsubscribe", key: job.id)) }
     try await repository.commit(changes)
     if let job { unsubscribeJobs[job.id] = job }
+    recordOutboxPhase(entry)
     entries[draft.id] = entry
     refreshState()
     state.drafts.removeAll { $0.id == draft.id }
@@ -277,9 +337,17 @@ extension MailClient {
   }
   private func persist(_ e: OutboxEntry) async throws {
     try await repository.put(e, bucket: "outbox", key: e.draft.id)
+    if entries[e.draft.id]?.phase != e.phase { recordOutboxPhase(e) }
     entries[e.draft.id] = e
     refreshState()
   }
+  private func recordOutboxPhase(_ entry: OutboxEntry) {
+    let provider = accounts[entry.draft.accountID]?.settings.appleMailAccountID == nil ? "SMTP" : "Apple Mail"
+    diagnose(entry.draft.inReplyToID == nil ? "Outgoing message" : "Outgoing reply",
+             "\(provider) · \(entry.phase.rawValue)", account: entry.draft.accountID, item: entry.draft.id,
+             failed: entry.phase == .rejected || entry.phase == .uncertain)
+  }
+
   func drainOutbox() async {
     guard !draining else { return }
     draining = true
@@ -297,6 +365,7 @@ extension MailClient {
           e.note = usesAppleMail ? "Submitting to Apple Mail" : "Submitting to the mail server"
           try await persist(e)
           do { _ = try await server.send(m) } catch {
+            diagnose("Submit message", account: e.draft.accountID, item: e.draft.id, error: error)
             let outcome = error as? MailSubmissionError
             if outcome == .temporary {
               e.phase = .queued
@@ -329,6 +398,7 @@ extension MailClient {
               JournalChange(removing: "submission", key: e.draft.id),
               JournalChange(put: event, bucket: "activity", key: activity.id)
             ])
+            recordOutboxPhase(e)
             entries[e.draft.id] = e
             recordActivity(event)
             refreshState()
@@ -361,8 +431,10 @@ extension MailClient {
         try await repository.remove(bucket: "submission", key: e.draft.id)
         try await log("Sent message", unsubscribeJobs[e.draft.id] == nil ? e.draft.subject : "Newsletter unsubscribe request")
       } catch {
+        diagnose("Outbox", e.phase.rawValue, account: e.draft.accountID, item: e.draft.id, error: error)
         e.note = error.localizedDescription
-        try? await persist(e)
+        do { try await persist(e) }
+        catch { diagnose("Outbox checkpoint", account: e.draft.accountID, item: e.draft.id, error: error) }
       }
     }
   }

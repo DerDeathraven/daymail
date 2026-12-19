@@ -16,7 +16,7 @@ struct PreparedEvidence: Codable, Sendable {
   var sourceAuthor: ReplyAuthor?
   static let knownSignals = Set([
     "dmarc:pass", "dmarc:fail", "spf:pass", "spf:fail", "dkim:pass", "dkim:fail",
-    "reply-to:mismatch", "link:mismatch",
+    "reply-to:mismatch", "link:mismatch", "footer:placeholders",
   ])
   static func prepare(_ message: MessageEvidence, reference: Int, limit: Int, isReplyTarget: Bool? = nil) -> Self {
     let body = isReplyTarget == nil ? message.body : AuthoredMailText.removingQuotedTail(in: message.body)

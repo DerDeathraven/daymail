@@ -61,14 +61,55 @@ public extension RemoteMessage {
         if let raw, !services.isEmpty {
             signals.formUnion(SecurityEvidence.results(raw, trustedServices: services))
         }
-        if let htmlBody, SecurityEvidence.hasMisleadingLink(htmlBody) {
-            signals.insert("link:mismatch")
+        if let htmlBody {
+            if SecurityEvidence.hasMisleadingLink(htmlBody) { signals.insert("link:mismatch") }
+            if SecurityEvidence.hasPlaceholderFooter(htmlBody) { signals.insert("footer:placeholders") }
         }
         return signals.sorted()
     }
 }
 
 enum SecurityEvidence {
+    /// Only report the contrast between a web link and destinationless footer controls.
+    /// A named fragment, relative path or mailto link may be intentional. Never follow it.
+    static func hasPlaceholderFooter(_ html: String) -> Bool {
+        guard html.utf8.count <= 256 * 1024,
+              html.range(of: "abmelden", options: .caseInsensitive) != nil
+                || html.range(of: "unsubscribe", options: .caseInsensitive) != nil,
+              let document = try? XMLDocument(data: Data(html.utf8),
+                                              options: [.documentTidyHTML, .nodeLoadExternalEntitiesNever]),
+              let nodes = try? document.nodes(forXPath: """
+                (//body//a | //body//text()[normalize-space() and not(ancestor::a)])
+                  [not(ancestor::blockquote or ancestor::del or ancestor::script or ancestor::style or ancestor-or-self::*[@hidden])]
+                """), nodes.count <= 4096 else { return false }
+        var unsubscribe = false, legal = false, webLink = false
+        let separators = CharacterSet(charactersIn: "|·•–—-,").union(.newlines)
+        for node in nodes {
+            // Tidy percent-encodes leading spaces in an href such as " # ".
+            let href = (node as? XMLElement)?.attribute(forName: "href")?.stringValue?
+                .replacingOccurrences(of: "%20", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let placeholder = href.isEmpty || href == "#"
+            if !placeholder, let url = URLComponents(string: href),
+               ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host?.isEmpty == false {
+                webLink = true
+            }
+            guard let text = node.stringValue, text.utf8.count <= 160 else { continue }
+            for label in text.lowercased().components(separatedBy: separators) {
+                switch label.trimmingCharacters(in: .whitespacesAndNewlines) {
+                case "unsubscribe", "abmelden":
+                    // A second copy of a label outside a working control is ambiguous.
+                    guard placeholder else { return false }
+                    unsubscribe = true
+                case "impressum", "datenschutz", "datenschutzerklärung", "privacy", "privacy policy", "legal notice":
+                    guard placeholder else { return false }
+                    legal = true
+                default: break
+                }
+            }
+        }
+        return webLink && unsubscribe && legal
+    }
+
     static func unfoldedHeaders(_ raw: Data) -> String? {
         let prefix = raw.prefix(256 * 1024)
         let boundaries = ["\r\n\r\n", "\n\n"].compactMap { prefix.range(of: Data($0.utf8))?.lowerBound }

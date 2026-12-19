@@ -110,7 +110,7 @@ private struct SummaryFixture {
   #expect(try await migrated.nextMailSummary(now: .now, cachedOnly: false) == nil)
   _ = try await migrated.upsert(original, body: Data("Edited original".utf8), text: "Edited original")
   #expect(try await migrated.cachedMailSummaries(for: original).conversation == nil)
-  #expect(try db.query("PRAGMA user_version", []) { sqlite3_column_int($0,0) } == [11])
+  #expect(try db.query("PRAGMA user_version", []) { sqlite3_column_int($0,0) } == [12])
 }
 
 @Test func summaryWorkRejectsStaleBodiesSharedAccountsAndPromptChanges() async throws {

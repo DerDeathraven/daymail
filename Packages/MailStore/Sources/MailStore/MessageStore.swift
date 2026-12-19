@@ -104,6 +104,8 @@ public struct IndexedMessage: Sendable {
   public var read: Bool
   public var flagged: Bool
   public var historical: Bool
+  /// Insertion hint supplied only by the inbox inventory pass, never by cache hydration.
+  public var freshInboxInventory = false
   public var attention: Bool
   public var review: Bool
   public var complete: Bool
@@ -181,7 +183,7 @@ public struct JournalChange: Sendable {
 
 public actor MessageStore: MailRepository {
   let db: Database
-  private static let riskPolicyVersion: Int64 = 3
+  private static let riskPolicyVersion: Int64 = 4
   private static let archiveWork = """
     archive_excluded=0 AND requested=0 AND ((historical=1 AND (complete=0 OR pending=1))
       OR (complete=1 AND pending=0 AND (analysis IS NULL OR tags_current=0)))
@@ -207,7 +209,7 @@ public actor MessageStore: MailRepository {
     try database.execute("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
     try database.transaction {
       let version = try database.query("PRAGMA user_version", []) { sqlite3_column_int($0, 0) }.first ?? 0
-      guard version <= 11 else { throw StoreError("This mail cache requires a newer version of Daymail.") }
+      guard version <= 12 else { throw StoreError("This mail cache requires a newer version of Daymail.") }
       if version == 0 { try database.execute(Self.versionOneSchema) }
       if version < 2 {
         try database.execute(Self.versionTwoMigration)
@@ -265,6 +267,7 @@ public actor MessageStore: MailRepository {
       if version < 8 { try Self.migrateProfiles(database) }
       if version < 9 { try Self.migrateMailSummaries(database) }
       if version < 11 { try Self.migrateSummaryPriority(database) }
+      if version < 12 { try Self.migrateDotFeed(database) }
       try database.execute("""
         CREATE TABLE IF NOT EXISTS arrival_alerts(
           id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
@@ -338,7 +341,8 @@ public actor MessageStore: MailRepository {
     try db.run("DELETE FROM documents WHERE bucket=? AND key=?", [.text(bucket), .text(key)])
   }
 
-  // Repeated fetches preserve the local identity, user correction and original backfill status.
+  // A body or duplicate header can predate a read action. Existing rows get
+  // flags through updateFlags and keep their identity, corrections and backfill status.
   @discardableResult public func upsert(_ record: IndexedMessage, body: Data?, text: String, enqueueAlert: Bool = false) throws
     -> String
   {
@@ -351,7 +355,6 @@ public actor MessageStore: MailRepository {
         header = body == nil
           ? Self.mergingThreadHeaders(old.header, with: record.header)
           : Self.mergingThreadHeaders(record.header, with: old.header)
-        try db.run("UPDATE messages SET seen=?,flagged=? WHERE id=?", flags + [.text(id)])
         if body == nil && header != old.header {
           try db.run("UPDATE messages SET header=? WHERE id=?", [.bytes(header), .text(id)])
         }
@@ -381,6 +384,9 @@ public actor MessageStore: MailRepository {
       try Self.indexConversation(db, id: id, account: record.location.account.uuidString, header: header,
                                  sent: sent, draft: record.isConversationDraft || flag,
                                  parent: record.localReplyParentID ?? old?.localReplyParentID)
+      if old == nil && record.freshInboxInventory && !record.historical {
+        try enrollDotArrival(id, reservedForNative: enqueueAlert)
+      }
       if old?.complete == true && body == nil { return id }
       let rowid = try db.query("SELECT rowid FROM messages WHERE id=?", [.text(id)]) {
         sqlite3_column_int64($0, 0)
@@ -525,6 +531,7 @@ public actor MessageStore: MailRepository {
   }
   public func forgetAccount(_ id: UUID) throws {
     try db.transaction {
+      try db.run("DELETE FROM dot_grants WHERE account=?", [.text(id.uuidString)])
       try db.run("DELETE FROM messages WHERE account=?", [.text(id.uuidString)])
       try db.run("DELETE FROM profile_statistics WHERE account=?", [.text(id.uuidString)])
       try db.run("DELETE FROM conversation_tokens WHERE account=?", [.text(id.uuidString)])
@@ -565,6 +572,7 @@ public actor MessageStore: MailRepository {
       } else if archive || row.analysisRequested {
         try removeArrivalAlert(row.id)
       }
+      try db.run("UPDATE dot_turns SET invalidated=0 WHERE anchor=? AND invalidated=1", [.text(row.id)])
       return true
     }
   }

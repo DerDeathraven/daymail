@@ -143,6 +143,26 @@ struct Workspace: View {
                     }
                 }
             }
+            .overlay(alignment: .bottom) {
+                if let status = desk.contextCopyStatus {
+                    Group {
+                        switch status {
+                        case .preparing:
+                            ProgressView("Preparing AI context…").controlSize(.small)
+                        case .copied:
+                            Label("AI context copied as Markdown", systemImage: "checkmark")
+                                .task {
+                                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                                    desk.contextCopyStatus = nil
+                                }
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                }
+            }
             .navigationTitle(desk.locationTitle)
             .toolbar {
                 ToolbarItemGroup {
@@ -172,6 +192,7 @@ struct Workspace: View {
         }
         .task(id: searchKey) {
             guard !desk.starting else { return }
+            if selection == nil, mailboxOpen != nil { requestOpen(nil) }
             if !desk.search.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(210)) } catch { return }
             }
@@ -183,6 +204,7 @@ struct Workspace: View {
             requestOpen(row)
         }
         .onChange(of: selection) { _, _ in
+            if selection == nil, readingFilteredMessage { return }
             let row = selectedMailboxRow
             if mailboxOpen?.id != row?.id { requestOpen(row) }
         }
@@ -204,6 +226,10 @@ struct Workspace: View {
                 desk.search = ""
                 selection = nil
             }
+        }
+        .onChange(of: readingFilteredMessage) { _, filtered in
+            // The same conversation may now represent another unread reply.
+            if filtered { selection = nil }
         }
         .onChange(of: selectedMailboxRow == nil) { _, isMissing in
             if isMissing, selection != nil {
@@ -376,8 +402,18 @@ struct Workspace: View {
         return client.state.messages.first { $0.listSelectionID == selection && $0.isAnnoyanceHeld == (scope == .annoyance) }
     }
 
+    // Keep the open email readable after it leaves Unread today, until the
+    // user chooses another message or changes the mailbox or filter.
+    private var readingFilteredMessage: Bool {
+        guard desk.unreadToday, let request = mailboxOpen, request.search == searchKey,
+              selection == nil || selection == request.listID,
+              let selected = client.state.selected, selected.id == request.id, !selected.isAnnoyanceHeld
+        else { return false }
+        return selectedMailboxRow?.id != selected.id && (selected.isRead || selection == nil)
+    }
+
     @ViewBuilder private var mailboxReader: some View {
-        if let row = selectedMailboxRow {
+        if let row = readingFilteredMessage ? client.state.selected : selectedMailboxRow {
             if let selected = client.state.selected, selected.isAnnoyanceHeld == row.isAnnoyanceHeld,
                selected.id == (mailboxOpen?.id ?? row.id),
                selected.id == row.id || selected.listSelectionID == row.listSelectionID {
@@ -416,12 +452,13 @@ struct Workspace: View {
     private struct MailboxOpen: Equatable {
         let id: String
         let listID: String
+        let search: SearchKey
         let attempt = UUID()
     }
 
     private func requestOpen(_ row: MessageItem?) {
         openFailure = nil
-        mailboxOpen = row.map { MailboxOpen(id: $0.id, listID: $0.listSelectionID) }
+        mailboxOpen = row.map { MailboxOpen(id: $0.id, listID: $0.listSelectionID, search: searchKey) }
     }
 }
 
@@ -901,13 +938,16 @@ private struct MailboxConversationList: View {
                     Text(verbatim: domain ?? String(localized: "Sender domain unavailable"))
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(domain.map { "Sender domain: " + $0 } ?? "Sender domain unavailable")
                         .help(message.senderAddress)
-                } else if !message.snippet.isEmpty {
-                    Text(message.snippet).font(.body).foregroundStyle(.secondary).lineLimit(1)
+                } else {
+                    // An empty Text measures shorter than a body line, even with reservesSpace.
+                    Text(verbatim: message.snippet.isEmpty ? " " : message.snippet)
+                        .font(.body).foregroundStyle(.secondary).lineLimit(1)
+                        .accessibilityHidden(message.snippet.isEmpty)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.leading, 7).padding(.vertical, 7)
         .overlay(alignment: .leading) {
@@ -922,6 +962,8 @@ private struct MailboxConversationList: View {
         .accessibilityElement(children: .combine)
         .tag(message.listSelectionID)
         .contextMenu {
+            CopyAIContextButton(message: message)
+            Divider()
             Button(message.isRead ? "Mark as Unread" : "Mark as Read") { Task { await desk.run(.read(message.id, !message.isRead)) } }
             Button(message.isFlagged ? "Remove Flag" : "Flag") { Task { await desk.run(.flag(message.id, !message.isFlagged)) } }
             Divider()

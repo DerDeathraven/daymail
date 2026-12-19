@@ -310,6 +310,12 @@ func summaryAndReplyUseOnlyTheSelectedAccountsMatchingPrompt() async throws {
         _ = try await client.suggestReply(to: ids[0], accountID: workAccount.id, draftBody: "",
             turns: [.init(instruction: "", body: refinement.body)], instruction: "Ask about tomorrow.")
     }
+    let log = try await client.recentDiagnostics()
+    #expect(log.contains { $0.event == "Reply suggestion" && $0.detail.contains("Ready · source=local") })
+    #expect(log.contains { $0.event == "Reply revision" && $0.level == "Error" && $0.detail.contains("Account context changed") })
+    for privateText in ["@", "handwritten", "formal", "synthetic suggestion", "tomorrow", "reply background"] {
+        #expect(log.allSatisfy { !$0.detail.localizedCaseInsensitiveContains(privateText) })
+    }
 }
 
 @MainActor @Test

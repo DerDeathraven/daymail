@@ -111,6 +111,7 @@ private struct ThreadFixture {
   try await f.store.analyze(prior.id, result: saved, attention: false, review: true)
   let db = try Database(f.database)
   try db.execute("""
+    DROP TRIGGER dotMessageChanged;
     DROP TRIGGER queueSummaryOnInsert;
     DROP TRIGGER queueSummaryOnUpdate;
     DROP TRIGGER summaryHeldInsert;

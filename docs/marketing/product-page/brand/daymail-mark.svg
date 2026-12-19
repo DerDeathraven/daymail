@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 128" role="img" aria-labelledby="title">
+  <title id="title">Daymail</title>
+  <path id="rays" fill="none" stroke="#50AE86" stroke-width="4" stroke-linecap="round" d="M91 3v3m-31 6 3.5 3.5m59-3.5-3.5 3.5"/>
+  <path id="sun" fill="#F6F2DB" stroke="#245345" stroke-width="2.5" d="M61 44a30 30 0 0 1 60 0Z"/>
+  <path id="envelope" fill="#35AE84" d="M12 48q0-6 7-6h122q7 0 7 6v56q0 10-10 10H22q-10 0-10-10Z"/>
+  <path id="bottom-fold" fill="#56C99B" d="m17.5 113 56-46 6-4 64.5 50q-2.5 1-6 1H22q-2.6 0-4.5-1Z"/>
+  <path id="flap-shadow" fill="#205A48" d="M13 44q1-3 6-3h122q4 0 6 3L86 91q-6 4-12 0Z"/>
+  <path id="flap" fill="#91E7BD" d="M13 44q1-3 6-3h122q4 0 6 3L85 85q-5 4-10 0Z"/>
+</svg>

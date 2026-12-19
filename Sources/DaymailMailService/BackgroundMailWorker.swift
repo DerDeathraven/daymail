@@ -13,20 +13,21 @@ enum BackgroundMailWorker {
     static func run() -> Never {
         // This subprocess never presents Keychain prompts while the owner is away.
         _ = SecKeychainSetUserInteractionAllowed(false)
+        let directory = MailAlertService.dataDirectory
+        let client = MailClient(directory: directory)
         Thread.detachNewThread {
             // The supervisor owns the only write end. Normal handoff, death, or logout
             // closes it. Exiting releases the advisory lock and SQLite transactions.
             var byte: UInt8 = 0
             while Darwin.read(STDIN_FILENO, &byte, 1) == -1 && errno == EINTR {}
+            client.flushDiagnostics()
             _exit(EXIT_SUCCESS)
         }
-        let directory = MailAlertService.dataDirectory
         let lease: AlertStoreLease
         do {
             guard let acquired = try AlertStoreLease.acquire(in: directory) else { exit(EXIT_SUCCESS) }
             lease = acquired
         } catch { exit(EXIT_FAILURE) }
-        let client = MailClient(directory: directory)
         client.configureAlerts(mode: {
             let prefs = MailAlertService.defaults
             guard prefs.bool(forKey: MailAlertService.enabledKey) else { return nil }
@@ -52,7 +53,10 @@ enum BackgroundMailWorker {
                     }
                     try await Task.sleep(for: .seconds(5))
                 }
-            } catch { exit(EXIT_FAILURE) }
+            } catch {
+                client.flushDiagnostics()
+                exit(EXIT_FAILURE)
+            }
         }
         withExtendedLifetime((lease, client)) { dispatchMain() }
     }

@@ -33,8 +33,25 @@ public struct AccountSettings: Identifiable, Hashable, Codable, Sendable {
     /// Optional so accounts saved before context prompts were introduced still decode.
     public var summaryBasePrompt: String?
     public var replyBasePrompt: String?
+    private struct ActiveProfile: Hashable, Codable, Sendable {
+        let accountID, address, text: String
+    }
+    private var mailboxProfile: ActiveProfile?
+    private var styleProfile: ActiveProfile?
+    public subscript(profile kind: MailPatternKind) -> String? {
+        get {
+            let profile = kind == .writing ? styleProfile : mailboxProfile
+            guard profile?.accountID == id, profile?.address == address.lowercased() else { return nil }
+            return profile?.text
+        }
+        set {
+            let value = newValue.map { ActiveProfile(accountID: id, address: address.lowercased(), text: $0) }
+            if kind == .writing { styleProfile = value } else { mailboxProfile = value }
+        }
+    }
     public var analysisRevision: String {
-        AnalysisPromptVersion.forAccount(summaryPrompt: summaryBasePrompt, replyPrompt: replyBasePrompt)
+        AnalysisPromptVersion.forAccount(summaryPrompt: summaryBasePrompt, replyPrompt: replyBasePrompt,
+                                         mailboxPatterns: self[profile: .mailbox])
     }
     public static let basePromptLimit = IntelligenceEngine.basePromptLimit
     public var trustedAuthService: String?
@@ -167,6 +184,30 @@ public struct MessageItem: Identifiable, Hashable, Codable, Sendable {
     public var analysisSource = ""
     public var attachments: [AttachmentItem] = []
     public init() {}
+}
+
+public extension MailSmartTag {
+    var title: String { rawValue.capitalized }
+}
+
+public extension MessageItem {
+    var riskLabel: String {
+        switch riskBand {
+        case .safe: "Looks safe"
+        case .suspicious: risk == "spam" ? "Suspected spam" : "Suspicious"
+        case .scam: "Obvious scam"
+        case nil: requiresReview || !analysisSource.isEmpty ? "Needs review" : "Awaiting analysis"
+        }
+    }
+
+    var hasRiskWarning: Bool { riskBand == .scam || riskBand == .suspicious }
+
+    var displayedSmartTags: [MailSmartTag] {
+        guard !smartTags.isEmpty, risk == "ordinary", !hasRiskWarning else { return [] }
+        return MailSmartTag.allCases.filter { smartTags.contains($0) }
+    }
+
+    var smartTagSummary: String { displayedSmartTags.map(\.title).joined(separator: ", ") }
 }
 
 public struct QuotedParagraph: Equatable, Sendable {

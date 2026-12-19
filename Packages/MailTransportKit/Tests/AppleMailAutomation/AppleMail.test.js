@@ -112,6 +112,53 @@ test('discovery returns only identities and folder paths retain hierarchy and la
     throwsCode(() => req('inventory', {accountID:'B'}), 'account');
 });
 
+test('a provider folder can be listed and read even when Mail cannot address it by name', () => {
+    const {a, aMsg, req} = fixture();
+    const parent = a.boxes[3];
+    parent.boxes[0].messagesList.push(aMsg);
+    for (const owner of [a, parent]) {
+        const listed = owner.mailboxes;
+        owner.mailboxes = new Proxy(listed, {get(target, key) {
+            if (key === 'byName') return () => { throw {errorNumber: -1728}; };
+            return target[key];
+        }});
+    }
+    const folder = 'parent/x%2Fy%25z';
+    assert.deepEqual(req('inventory', {folder}), [42]);
+    assert.equal(req('fetch', {folder, uids: [42]})[0].subject, 'Invoice');
+    assert.deepEqual(req('inventory', {folder: 'Sent'}), []);
+    parent.boxes.push(parent.boxes[0]);
+    throwsCode(() => req('inventory', {folder}), 'mailbox');
+});
+
+test('only a confirmed empty folder can recover from a missing bulk ID property', () => {
+    const {a, aMsg, req} = fixture();
+    const box = a.boxes[1];
+    let number = -1728, count;
+    box.messages = new Proxy(box.messages, {get(target, key) {
+        if (key === 'id') return () => { throw {errorNumber: number}; };
+        if (key === 'length' && count !== undefined) return count;
+        return target[key];
+    }});
+    const inventory = () => req('inventory', {folder: 'Archive'});
+    assert.deepEqual(inventory(), []);
+    number = -1743;
+    throwsCode(inventory, 'denied');
+    number = -600;
+    throwsCode(inventory, 'unavailable');
+    number = -1728;
+    box.messagesList.push(aMsg);
+    throwsCode(inventory, 'missing');
+    count = 0;
+    throwsCode(inventory, 'stale');
+});
+
+test('a change in folder order cannot redirect an operation to a different mailbox', () => {
+    const {a, req, expected} = fixture();
+    a.mailboxes = new Proxy(a.mailboxes, {apply(target) { return target().slice().reverse(); }});
+    throwsCode(() => req('setFlags', {uid: 42, expected, read: true}), 'mailbox');
+});
+
 test('header and source fetch, search and Message-ID lookups stay in the selected account', () => {
     const {req, aMsg} = fixture();
     aMsg.allHeaders = () => 'References: <one@test.org>\r\n <two@test.org>\r\n' +

@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "51696D6476F29ADFF4EAB8EF33DBE831"
+               BlueprintIdentifier = "C816CD283A3E4D45FD4CE41EFF5B7586"
                BuildableName = "Daymail.app"
                BlueprintName = "Daymail"
                ReferencedContainer = "container:Daymail.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "51696D6476F29ADFF4EAB8EF33DBE831"
+            BlueprintIdentifier = "C816CD283A3E4D45FD4CE41EFF5B7586"
             BuildableName = "Daymail.app"
             BlueprintName = "Daymail"
             ReferencedContainer = "container:Daymail.xcodeproj">
@@ -51,7 +51,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "9BF7EAA66047CDAF32C2CBCF11CC8DCD"
+               BlueprintIdentifier = "3E91B747EC1BD99195E52C6E25CCD446"
                BuildableName = "DaymailRenderingTests.xctest"
                BlueprintName = "DaymailRenderingTests"
                ReferencedContainer = "container:Daymail.xcodeproj">
@@ -73,7 +73,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "51696D6476F29ADFF4EAB8EF33DBE831"
+            BlueprintIdentifier = "C816CD283A3E4D45FD4CE41EFF5B7586"
             BuildableName = "Daymail.app"
             BlueprintName = "Daymail"
             ReferencedContainer = "container:Daymail.xcodeproj">
@@ -90,7 +90,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "51696D6476F29ADFF4EAB8EF33DBE831"
+            BlueprintIdentifier = "C816CD283A3E4D45FD4CE41EFF5B7586"
             BuildableName = "Daymail.app"
             BlueprintName = "Daymail"
             ReferencedContainer = "container:Daymail.xcodeproj">

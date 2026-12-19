@@ -32,6 +32,7 @@ extension MailClient {
       } catch is CancellationError {
         return
       } catch {
+        self.diagnose("Cached risk check", error: error)
         self.state.status = "Local mail checks paused. " + error.localizedDescription
       }
     }
@@ -42,6 +43,7 @@ extension MailClient {
       try Task.checkCancellation()
       let batch = try await repository.riskBackfillBatch(limit: 32)
       guard !batch.isEmpty else { return }
+      diagnose("Cached risk check", "messages=\(batch.count)")
       for row in batch {
         try Task.checkCancellation()
         let data = try await repository.body(row.id)

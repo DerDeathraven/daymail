@@ -96,3 +96,35 @@ func archiveAndDailyWorkload() async throws {
   print("100,200 matching messages: add sender in \(afterRule.timeIntervalSince(ruleStart))s; "
     + "check both mailboxes, search, last page and remove in \(Date().timeIntervalSince(afterRule))s.")
 }
+
+@Test func diagnosticJournalRetains48HoursAcrossWritersAndRestarts() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let now = Date(timeIntervalSince1970: 2_000_000_000)
+  let cutoff = now.addingTimeInterval(-48 * 3600)
+  let old = DiagnosticJournal(directory: directory, now: { cutoff.addingTimeInterval(-0.001) })
+  old.record(source: "Mail worker", level: "Info", event: "Expired", detail: "")
+  old.flush()
+  let boundary = DiagnosticJournal(directory: directory, now: { cutoff })
+  boundary.record(source: "Daymail", level: "Info", event: "Boundary", detail: "")
+  boundary.flush()
+  let app = DiagnosticJournal(directory: directory, now: { now })
+  #expect(try await app.recent().map(\.event) == ["Boundary"])
+  let worker = DiagnosticJournal(directory: directory, now: { now })
+  for n in 1...20 {
+    app.record(source: "Daymail", level: "Info", event: "Sync", detail: String(n))
+    worker.record(source: "Mail worker", level: "Error", event: "Retry", detail: String(n))
+  }
+  app.flush()
+  worker.flush()
+  let restarted = DiagnosticJournal(directory: directory, now: { now })
+  let rows = try await restarted.recent()
+  #expect(rows.count == 41 && rows.last?.event == "Boundary")
+  #expect(rows.prefix(40).map(\.id) == rows.prefix(40).map(\.id).sorted(by: >))
+  #expect(try await restarted.recent(errorsOnly: true, limit: 3).map(\.detail) == ["20", "19", "18"])
+  let later = DiagnosticJournal(directory: directory, now: { now.addingTimeInterval(48 * 3600 + 1) })
+  later.record(source: "Daymail", level: "Info", event: "New session", detail: "")
+  later.flush()
+  // Reading with the old clock proves that the write physically pruned the expired rows.
+  #expect(try await restarted.recent().map(\.event) == ["New session"])
+}

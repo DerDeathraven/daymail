@@ -137,6 +137,8 @@ public struct MailAnswer: Codable, Sendable {
   public let source: AnalysisSource
   /// Reply diagnostics are shown beside the candidate, never inserted into outgoing mail.
   public var replyNotices: [String]? = nil
+  /// A fixed engine-generated failure reason suitable for the local operational log.
+  public internal(set) var diagnosticReason: String? = nil
 }
 
 public struct ReplyTurn: Codable, Equatable, Sendable {

@@ -14,6 +14,7 @@ final class DaymailDelegate: NSObject, ObservableObject, NSApplicationDelegate, 
     private var pendingLegacyID: String?
     private var finishedLaunching = false
     @Published private var openedMain = false
+    @Published private(set) var updates: SoftwareUpdates?
     var previewOnly: Bool { previewLaunch && !openedMain }
 
     func configure(client: MailClient, desk: Desk, openMail: @escaping () -> Void) {
@@ -45,6 +46,7 @@ final class DaymailDelegate: NSObject, ObservableObject, NSApplicationDelegate, 
         } else {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate()
+            startUpdates()
         }
         start()
     }
@@ -109,6 +111,13 @@ final class DaymailDelegate: NSObject, ObservableObject, NSApplicationDelegate, 
         NSApp.setActivationPolicy(.regular)
         openMail?()
         NSApp.activate()
+        startUpdates()
+    }
+
+    private func startUpdates() {
+        guard updates == nil, !previewOnly, !MailAlertService.isolated,
+              Bundle.main.object(forInfoDictionaryKey: "DaymailDistributionBuild") as? Bool == true else { return }
+        updates = SoftwareUpdates()
     }
 
     // Older versions used the local message UUID as the entire notification payload.
@@ -134,6 +143,22 @@ final class DaymailDelegate: NSObject, ObservableObject, NSApplicationDelegate, 
         if !flag { presentMain(); return false }
         return true
     }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard updates?.installing == true, case .compose = desk?.sheet else { return .terminateNow }
+        // The live editor may still have unsaved changes or a send in flight.
+        let alert = NSAlert()
+        alert.messageText = "Finish your message before updating Daymail"
+        alert.informativeText = "Send your message or save and close the draft, then quit Daymail to install the update."
+        alert.addButton(withTitle: "Return to Message")
+        alert.runModal()
+        return .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if updates?.installing == true { MailAlertService.stopForAppUpdate() }
+        client?.flushDiagnostics()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
@@ -161,6 +186,9 @@ struct DaymailApp: App {
         Window("Daymail", id: "mail") {
             if !delegate.previewOnly {
                 Workspace()
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if let updates = delegate.updates { UpdateNotice(updates: updates) }
+                    }
                     .environmentObject(client)
                     .environmentObject(desk)
                     .frame(minWidth: 950, minHeight: 590)
@@ -171,6 +199,9 @@ struct DaymailApp: App {
         .restorationBehavior(delegate.previewLaunch ? .disabled : .automatic)
         .defaultSize(width: 1240, height: 790)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if let updates = delegate.updates { CheckForUpdatesButton(updates: updates) }
+            }
             CommandGroup(after: .help) {
                 Button("Welcome to Daymail…") {
                     openWindow(id: "mail")
@@ -199,7 +230,7 @@ struct DaymailApp: App {
             }
         }
         Settings {
-            Preferences()
+            Preferences(updates: delegate.updates)
                 .environmentObject(client)
                 .environmentObject(desk)
         }

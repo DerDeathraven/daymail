@@ -94,7 +94,11 @@ func archiveResumesByPromptVersionAndKeepsTagsInSync() async throws {
   }
   let client = makeClient()
   try await client.perform(.start)
-  let account = UUID(), version = client.state.analysisPromptVersion
+  // Both arrival and archive work require a configured account, including after a restart.
+  var settings = fixtureAccount("rules")
+  try await client.storeAccount(settings)
+  let account = try #require(UUID(uuidString: settings.id))
+  let version = client.analysisRevision(for: settings.id)
   #expect(client.state.modelInstalled && !version.isEmpty)
   func seed(_ uid: UInt32, historical: Bool) async throws -> String {
     let message = RemoteMessage(uid: uid, subject: "Parcel redelivery",
@@ -169,8 +173,6 @@ func archiveResumesByPromptVersionAndKeepsTagsInSync() async throws {
   try await restarted.repository.queueAnalysis(digestID)
   let recovered = makeClient()
   try await recovered.perform(.start)
-  var settings = fixtureAccount("rules")
-  settings.id = account.uuidString
   settings.automation = true
   recovered.accounts[settings.id] = AccountMailbox(settings: settings, folders: ["INBOX", "Reading"])
   var rule = FilingRule()

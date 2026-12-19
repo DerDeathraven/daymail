@@ -10,6 +10,8 @@ A native macOS mail client for accounts already signed into Apple Mail and accou
 
 Daymail requires an Apple silicon Mac running macOS 26 or later. Download `Daymail.dmg` and its SHA-256 checksum from the [latest release](https://github.com/DerDeathraven/daymail/releases/latest). Releases labeled **Preview** have no Apple notarization. macOS may block them on first open. If a release is still building, you can build from source using the steps below.
 
+The first version with automatic updates requires a one-time download. Drag Daymail to Applications and open it there. Daymail checks daily and shows a notice when a new version is ready. Choose **Review Update…** to install and restart, or let it install the next time you quit. Use **Daymail → Check for Updates…** to check now. Change automatic checks and installation in **Settings → General → Software updates**. See [distribution and update signing](docs/distribution.md) for release setup.
+
 ## Set up Daymail
 
 Drag Daymail from the disk image to Applications and open it. Welcome lets you connect mail and check which features are ready on your Mac.
@@ -38,19 +40,27 @@ With **Local + Codex CLI**, each suggestion and revision is written by Codex. Th
 
 Under **Settings → General → Background mail**, turn on **Mail notifications** and choose **All new inbox mail** or **Important or actionable only**. All new inbox mail alerts as headers arrive, including while analysis is pending. **Send Test Notification** lets you try the whole interaction. macOS lists the sender as **Daymail Mail Service**.
 
-Click an alert to see the sender, subject, threat rating and email in a small floating reader. It stays above the active app, including in full screen. Choose **See in Daymail** to open the full conversation at that email.
+Click an alert to preview the sender, subject, threat rating and email without changing its read status. The preview stays above the active app, including in full screen. Choose **See in Daymail** to open the full conversation and mark that email as read.
 
 Turn on **Keep checking after Quit** to receive incoming-mail alerts after the main app exits. Allow the service under **System Settings → General → Login Items & Extensions** if prompted. **Check Account Access** checks the service’s access to your linked accounts. Closing the window keeps the full app running. Keep the Mac awake and signed in for continuous checking. **Launch Daymail at login** controls the main app separately.
 
+## Troubleshoot sync and replies
+
+Open **Settings → General → Open Diagnostic Log…** to see the last 48 hours of activity, newest first. After a problem, look near the time it happened. **Errors only** narrows the list, and **Copy Visible Log** copies the displayed entries. Turn the filter off to see the steps before a failure and whether a later attempt recovered.
+
+The app and background mail service write to `~/Library/Application Support/Daymail/Diagnostics/activity.sqlite`. Entries identify operations, outcomes and short local IDs. Mail text, addresses, prompts and credentials stay out of the log.
+
 ## Data
 
-Daymail stores its private SQLite database, downloaded model, cloud receipts and extracted attachments under `~/Library/Application Support/Daymail`. Apple Mail retains its account credentials. Daymail stores its direct IMAP/SMTP passwords and optional OpenAI API key in Keychain. Reading mail preserves unread status.
+Daymail stores its private SQLite database, downloaded model, cloud receipts and extracted attachments under `~/Library/Application Support/Daymail`. Apple Mail retains its account credentials. Daymail stores its direct IMAP/SMTP passwords and optional OpenAI API key in Keychain.
 
 Use All Mail to search your folders. Combine keywords with `from:sender`, `after:YYYY-MM-DD` and `before:YYYY-MM-DD`. Search coverage grows as bodies download. Mailbox chat cites messages from its local retrieval set.
 
 ## Filter and sort a mailbox
 
-Daymail opens to **All Inboxes**. Click an account name for its full inbox, or click its **Unread today** count for messages dated today that are still unread. Opening a message preserves its unread flag. The **Unread today** toggle above the list also works with search and risk filters. The chevron beside it opens its folder list. Use **All risks** above the messages to choose **Safe**, **Suspicious** or **Obvious Scam** within the current mailbox. Expand **More Mailboxes** for risk views across accounts. Unassessed messages remain visible with **All risks**.
+Daymail opens to **All Inboxes**. Click an account name for its full inbox, or click its **Unread today** count for messages dated today that are still unread. The **Unread today** toggle above the list also works with search and risk filters. The chevron beside the account opens its folder list. Use **All risks** above the messages to choose **Safe**, **Suspicious** or **Obvious Scam** within the current mailbox. Expand **More Mailboxes** for risk views across accounts. Unassessed messages remain visible with **All risks**.
+
+Opening a message in Daymail marks it as read once its contents appear. It stays open when it leaves **Unread today**. To keep it for later, choose **Message Actions → Mark as Unread**. If you’re offline, Daymail saves the change and retries it during sync.
 
 **Newest first** is the default. Choose **Oldest first** to work through a backlog, or **Important first** to bring completed, safe mail marked for attention to the top. Each priority group shows the newest mail first. In date order, Today and Yesterday have their own headings. Warning rows show the full sender domain beneath the subject so you can check who sent the message before opening it.
 
@@ -60,6 +70,8 @@ If a connected mailbox search finds messages whose headers are still missing, Da
 
 Open a mailbox row to see its sent and received messages together. The newest email is at the top of the conversation. Scroll down for earlier emails. Daymail opens at the newest message matching your current folder, filter or search.
 
+Right-click a mailbox row and choose **Copy as AI Context**, or use **Message Actions → Copy as AI Context** on a specific email in the reader. The Markdown includes the full message, visible addresses, attachment details, Daymail’s assessment and a conversation timeline with saved summaries. Copying sends nothing to an AI service. Check the unredacted text, including quoted history, for private details before pasting it into an assistant.
+
 When a reply quotes earlier mail, Daymail folds recognizable quoted history so you can scroll straight to the next message. Choose **Show quoted history** on a reply to read its full body. The oldest message in the conversation is shown in full.
 
 Under **Conversation**, each numbered entry shows who wrote the email and a one- or two-sentence AI summary of what they said. For example, a recruiter’s invitation might read “Asked whether Thursday morning works for an interview and requested a portfolio.” Click the entry to read the email. Message 1 is the newest. Click the **Conversation** heading to fold the list and reach the sender’s profile. The list starts with up to five messages around the email you opened. Its rows stay in place as you scroll. The position indicator tracks the email you’re reading, even beyond those five. Choose **Expand to see more** for additional rows, or use the arrow keys to move through the numbered list. In a narrow window, open **Details** for the same list and contact history.
@@ -68,7 +80,7 @@ Daymail prepares these summaries in the background as incoming email and confirm
 
 To read a thread’s missing summaries sooner, click the icon at the upper right of **Conversation** or **Email summary**. In a narrow window, the icon sits beside **Details**, where you can follow a priority request even with the panel closed. For example, **2 of 6 ready · Up next** means two emails already have summaries and this thread’s next summary is first in the priority queue. **3 ahead** means three priority summaries are ahead of it. **Summarizing…** means Daymail is working on this thread. A checkmark appears when all its summaries are ready. You can open another conversation while you wait.
 
-Blue outgoing arrows mark **Sent** and purple incoming arrows mark **Received**. Each message has its own reply controls, safety verdict and attachments. Browsing the conversation preserves unread flags. Daymail matches reply headers within each account and counts a message copied to multiple folders once. Emails that only share a subject stay separate.
+Blue outgoing arrows mark **Sent** and purple incoming arrows mark **Received**. Each message has its own reply controls, safety verdict and attachments. Other messages in the conversation keep their read status. Daymail matches reply headers within each account and counts a message copied to multiple folders once. Emails that only share a subject stay separate.
 
 ## Open a sender’s profile
 
@@ -98,6 +110,8 @@ For example, a message claiming to be Hermes Germany from an unrelated domain ea
 
 A message posing as Spotify from an unrelated sender domain and asking you to update your payment details is marked **Obvious Scam**. Daymail checks the request locally, including in previously classified mail. [Spotify’s guidance on suspicious email](https://support.spotify.com/us/article/spotify-email-legit/)
 
+A loyalty club using an unrelated sender domain can trigger **Suspicious** if the mailbox name is mostly digits or the email has a web link alongside dummy unsubscribe and legal or privacy controls. A request to take a survey for a reward can raise the warning to **Obvious Scam** when the web links also use unrelated domains. Daymail checks the HTML without opening the links. A familiar form host cannot verify the sender.
+
 Daymail checks cached sender and link evidence locally, even before a model is installed. Header-only mail may need its body to arrive before enough evidence is available.
 
 For English and German mail, the triage prompt asks what the sender wants you to do and what evidence supports the request. A vendor asking for a new bank account can warrant review even in a familiar thread with passing authentication. The model should explain the change and identify anything that needs independent confirmation. All three modes use the same criteria. Remote assessments use the locally redacted evidence.
@@ -121,6 +135,12 @@ Choose **Newsletter**, **Important**, **Shopping** or **Delivery** under **Smart
 With the model installed, Daymail gives new mail and explicit retries priority and works through older mail when the Mac has capacity. It fetches missing historical bodies from eligible folders, including mail older than 90 days. Sent, draft, outbox, deleted and junk folders are excluded. Archive work uses the account’s selected AI mode. API requests count toward the monthly API budget and Codex requests consume the signed-in account’s allowance.
 
 **Settings → Intelligence** shows the current prompt version and archive status. In a message, choose **Show details** to see which version assessed it. Hover over the short version to see the full fingerprint. A prompt change queues older assessments for another pass, including mail assessed before version tracking. Daymail keeps the previous verdict while waiting and preserves your corrections.
+
+## Share new mail with an assistant
+
+The optional local bridge is off by default. **Settings → Assistant Access** controls each account separately. An approved client can read short, fixed summaries of eligible new arrivals and their request status. Even these details can leave the Mac. A selected brief and a draft proposal each require separate, temporary access. Saving a proposal keeps it in Daymail’s Assistant Access settings on this Mac.
+
+The [local adapter guide](scripts/assistant-access/README.md) covers the stdio tools, the one-shot dry run, revocation and synthetic tests. The bridge requires Daymail to be open. It installs no ChatGPT connection, background task or notification channel.
 
 ## Development
 

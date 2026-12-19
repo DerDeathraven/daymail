@@ -61,7 +61,9 @@ final class ComposeEditor: ObservableObject {
 
     @discardableResult
     func requestReply(_ instruction: String, using client: MailClient) -> Task<Void, Never>? {
-        requestReply(instruction) { request in
+        requestReply(instruction, onTimeout: { request in
+            client.recordReplyTimeout(messageID: request.messageID, accountID: request.accountID)
+        }) { request in
             try await client.suggestReply(to: request.messageID, accountID: request.accountID,
                 draftBody: request.draftBody, turns: request.turns, instruction: request.instruction,
                 recipients: request.recipients)
@@ -70,6 +72,7 @@ final class ComposeEditor: ObservableObject {
 
     @discardableResult
     func requestReply(_ instruction: String, timeout: Duration = .seconds(120),
+                      onTimeout: @escaping @MainActor (ComposeReplyRequest) -> Void = { _ in },
                       generate: @escaping @MainActor (ComposeReplyRequest) async throws -> ReplySuggestion) -> Task<Void, Never>? {
         guard let request = beginReply(instruction: instruction) else { return nil }
         generation = Task { [weak self] in
@@ -85,7 +88,9 @@ final class ComposeEditor: ObservableObject {
         // A provider can remain suspended after cancellation. End the preview's wait independently.
         deadline = Task { [weak self] in
             do { try await Task.sleep(for: timeout) } catch { return }
-            self?.stopReply(request, message: "The reply took too long. You can retry or keep writing.")
+            guard let self, self.pending?.id == request.id else { return }
+            onTimeout(request)
+            self.stopReply(request, message: "The reply took too long. You can retry or keep writing.")
         }
         return generation
     }
