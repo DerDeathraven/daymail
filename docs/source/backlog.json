@@ -221,7 +221,7 @@
     },
     {
       "id": "REL-013",
-      "status": "Local release checks passed · Public upgrade and notarization pending",
+      "status": "Release rehearsal passed · Public upgrade and notarization pending",
       "title": "Verify installation on a clean Mac and the transition to signed releases",
       "body": [
         "Follow the website download button without a GitHub login and confirm that it reaches the verified GitHub asset. On a clean Apple silicon Mac running macOS 26 or later, check the preview label and first-open warning. Verify that a fresh installation shows Welcome with no accounts, model or credentials preinstalled. Exercise Apple Mail import, cancellation, manual IMAP setup, skipping the guide and reopening it after relaunch.",
@@ -231,7 +231,7 @@
         "The public 0.9.0 build 7 DMG downloaded without authentication, matched its published checksum, and contained the verified version and build in both bundles. The clean-Mac installation check is still open.",
         "The public JLCD download delivered 0.10.0 build 9.1 without authentication. The checksum, update signature, installed icons and both bundle versions matched the release. Sparkle accepted the signed public feed from an isolated test host and found no newer update for build 9.1.",
         "On the next release, check the native prompt, install on quit, opt-out, manual restart and open-draft protection from an installed copy of build 9.1. Confirm the new version, existing mail and notification service after reopening. Repeat for the first notarized build and confirm a preview cannot replace it.",
-        "Confirm a merge runs the rehearsal without publishing. Configure the owner’s environment approval rule and verify that the release pauses for review. Compare the candidate’s version, channel, commit and SHA-256 with the job summary. On the first manual release, confirm GitHub reports an immutable tag and three assets with matching digests. Check the JLCD download and the signed feed again without signing in."
+        "Rehearsal 11 passed without publishing. Both environments require the owner’s approval. On the first manual release, verify that signing waits for review. Check the candidate’s version, build, channel, commit and SHA-256 before approving. Confirm GitHub reports an immutable tag and three assets with matching digests. Check the JLCD download and the signed feed again without signing in. On the first Developer ID release, verify separate approvals for Apple and then Sparkle."
       ],
       "files": [
         "docs/distribution.md",

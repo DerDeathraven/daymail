@@ -1152,6 +1152,21 @@
         "scripts/release/test-feed.sh",
         "scripts/release/verify-feed.mjs"
       ]
+    },
+    {
+      "id": "HIST-071",
+      "status": "2026-12-21",
+      "title": "Require owner approval before release signing",
+      "body": [
+        "The owner can start and approve a release alone. GitHub confirmed that daymail-release and daymail-apple allow only main, require the owner’s review and disable administrator bypass. A separate approval lets the owner catch an accidental release before signing.",
+        "Rehearsal 11 passed with a disposable key. The Sparkle secret metadata stayed unchanged and the Apple environment is empty. Preview 9.1 remains public. The first production approval and installation of a newer public build still need verification.",
+        "Mobile releases should use their platform’s signing service, keep credentials separate from app tests and protect unsent drafts during upgrades."
+      ],
+      "files": [
+        "docs/distribution.md",
+        ".github/workflows/daymail-dmg.yml",
+        "scripts/release/monitor.py"
+      ]
     }
   ]
 }
