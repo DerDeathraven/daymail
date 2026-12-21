@@ -4,142 +4,278 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this commit as an update after verification and release approval
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# Serialize promotions. GitHub may coalesce pending pushes while a build is running.
+# Never let a push cancel a release that is waiting for its owner.
 concurrency:
-  group: daymail-dmg-${{ github.ref }}
+  group: daymail-${{ inputs.publish && 'production' || 'rehearsal' }}
   cancel-in-progress: false
 
+env:
+  CHANNEL: ${{ vars.DAYMAIL_PUBLIC_RELEASES == 'true' && 'signed' || 'preview' }}
+  UPDATE_PUBLIC_KEY: aQ+WhZEcljeQIMM+YoK+/GdMs1OV0Fpdi6uaqwWts20=
+  POLICY_SHA256: 2611e7bc3a506ffcffaa0cf029bb01fa82667100b589108923ec86e900382dc0
+
 jobs:
-  package:
-    if: github.ref == 'refs/heads/main'
+  build:
+    if: github.repository == 'DerDeathraven/daymail' && github.ref == 'refs/heads/main' && (!inputs.publish || github.actor_id == '55985926')
     runs-on: xcode-27
     timeout-minutes: 120
-    environment: daymail-release
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     outputs:
-      signed: ${{ steps.sign.outcome == 'success' }}
-      tag: ${{ steps.feed.outputs.tag }}
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      tag: ${{ steps.plan.outputs.tag }}
+      build: ${{ steps.plan.outputs.build }}
+      version: ${{ steps.plan.outputs.version }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.candidate.outputs.digest }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check release order and branch
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/release/policy.py gate
       - name: Prepare the Metal compiler
         run: |
           xcodebuild -version
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
           xcrun metal --version
-      - name: Test synthetic mail and check the handbook
+      - name: Test release policy, synthetic mail and the handbook
         run: |
+          python3 scripts/release/check-pins.py
+          python3 scripts/release/test-policy.py
           python3 scripts/docs.py --check
           node --test Packages/MailTransportKit/Tests/AppleMailAutomation/AppleMail.test.js
           swift test --package-path Packages/MailStore
       - name: Build Daymail for Apple silicon
-        run: scripts/build.sh -onlyUsePackageVersionsFromResolvedFile CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
-      - name: Test update signing with a temporary key
-        run: scripts/release/test-appcast.sh
+        env:
+          BUILD_NUMBER: ${{ steps.plan.outputs.build }}
+        run: scripts/build.sh -onlyUsePackageVersionsFromResolvedFile CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+      - name: Test signing with disposable keys
+        run: scripts/release/test-feed.sh "$PWD/.build/xcode-packages/artifacts/sparkle/Sparkle/bin/sign_update"
       - name: Test the native reader and composer
         run: |
           xcodebuild -project Daymail.xcodeproj -scheme DaymailRendering -configuration Debug \
             -destination 'platform=macOS,arch=arm64' -derivedDataPath build \
             -clonedSourcePackagesDirPath .build/xcode-packages -onlyUsePackageVersionsFromResolvedFile \
             -jobs 4 test
-      - name: Package a preview
-        if: vars.DAYMAIL_PUBLIC_RELEASES != 'true'
-        run: scripts/package-dmg.sh --preview build/Build/Products/Release/Daymail.app build/distribution
-      - name: Sign, notarize and verify the release
-        id: sign
-        if: vars.DAYMAIL_PUBLIC_RELEASES == 'true'
+      - name: Package and test without release credentials
+        id: candidate
+        env:
+          MARKETING_VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          scripts/package-dmg.sh --preview build/Build/Products/Release/Daymail.app build/distribution
+          mkdir candidate
+          mv build/distribution/Daymail-preview.dmg candidate/Daymail.dmg
+          digest="$(python3 -I scripts/release/policy.py candidate candidate)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf 'Candidate %s at %s (%s)\n\nSHA-256 %s\n' "$CHANNEL" "$GITHUB_SHA" "$MARKETING_VERSION" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Pass only the disk image
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate/Daymail.dmg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # No application checkout, SwiftPM checkout or candidate execution on protected runners.
+  apple:
+    needs: build
+    if: inputs.publish && github.triggering_actor == github.actor && vars.DAYMAIL_PUBLIC_RELEASES == 'true'
+    runs-on: xcode-27
+    environment: daymail-apple
+    timeout-minutes: 60
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      BUILD_NUMBER: ${{ needs.build.outputs.build }}
+      MARKETING_VERSION: ${{ needs.build.outputs.version }}
+      DMG_SHA: ${{ needs.build.outputs.digest }}
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.final.outputs.digest }}
+    steps:
+      - &tools
+        name: Fetch only hash-approved release tools from this exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/trusted"
+          cd "$RUNNER_TEMP/trusted"
+          curl -qfsS --proto '=https' --retry 3 --max-time 40 -o policy.py \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/scripts/release/policy.py"
+          echo "$POLICY_SHA256  policy.py" | shasum -a 256 -c -
+          python3 -I policy.py prepare
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: candidate
+      - &eligibility
+        name: Recheck main, channel, build number and approved digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I "$RUNNER_TEMP/trusted/policy.py" gate
+          python3 -I "$RUNNER_TEMP/trusted/policy.py" candidate candidate "$DMG_SHA"
+      - name: Sign and notarize on a dedicated Mac
         env:
           DAYMAIL_CERTIFICATE_P12: ${{ secrets.DAYMAIL_CERTIFICATE_P12 }}
           DAYMAIL_CERTIFICATE_PASSWORD: ${{ secrets.DAYMAIL_CERTIFICATE_PASSWORD }}
           DAYMAIL_NOTARY_KEY_P8: ${{ secrets.DAYMAIL_NOTARY_KEY_P8 }}
           DAYMAIL_NOTARY_KEY_ID: ${{ secrets.DAYMAIL_NOTARY_KEY_ID }}
           DAYMAIL_NOTARY_ISSUER_ID: ${{ secrets.DAYMAIL_NOTARY_ISSUER_ID }}
-        run: scripts/release/ci-sign-dmg.sh build/Build/Products/Release/Daymail.app build/distribution
-      - name: Sign the final disk image and update feed
-        id: feed
+          DAYMAIL_EXPECTED_BUILD: ${{ needs.build.outputs.build }}
+          DAYMAIL_EXPECTED_VERSION: ${{ needs.build.outputs.version }}
+          DAYMAIL_EXPECTED_PUBLIC_KEY: ${{ env.UPDATE_PUBLIC_KEY }}
+        run: bash "$RUNNER_TEMP/trusted/scripts/release/ci-sign-dmg.sh" candidate/Daymail.dmg signed
+      - name: Record stapled image digest
+        id: final
+        run: |
+          digest="$(shasum -a 256 signed/Daymail.dmg | cut -d' ' -f1)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Pass only the stapled image
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: notarized-${{ github.run_id }}-${{ github.run_attempt }}
+          path: signed/Daymail.dmg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  inspect:
+    needs: [build, apple]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      ((inputs.publish && vars.DAYMAIL_PUBLIC_RELEASES == 'true' && needs.apple.result == 'success') ||
+       ((!inputs.publish || vars.DAYMAIL_PUBLIC_RELEASES != 'true') && needs.apple.result == 'skipped'))
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      BUILD_NUMBER: ${{ needs.build.outputs.build }}
+      MARKETING_VERSION: ${{ needs.build.outputs.version }}
+      DMG_SHA: ${{ needs.apple.outputs.digest || needs.build.outputs.digest }}
+    steps:
+      - *checkout
+      - &candidate
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.apple.outputs.artifact || needs.build.outputs.artifact }}
+          path: candidate
+      - name: Verify the exact bundle and run browser tests without secrets
         env:
-          SIGNED: ${{ steps.sign.outcome == 'success' }}
-          DAYMAIL_SPARKLE_PRIVATE_KEY: ${{ secrets.DAYMAIL_SPARKLE_PRIVATE_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          python3 -I scripts/release/policy.py candidate candidate "$DMG_SHA"
+          test_tag="$RELEASE_TAG"
+          if [[ "$PUBLISH" != true ]]; then test_tag="${RELEASE_TAG/daymail-signed-/daymail-preview-}"; fi
+          scripts/release/verify-dmg.sh candidate/Daymail.dmg "$test_tag" "$MARKETING_VERSION" "$UPDATE_PUBLIC_KEY"
+          printf 'Verified %s for %s (%s)\n\nSHA-256 %s\n' "$test_tag" "$GITHUB_SHA" "$MARKETING_VERSION" "$DMG_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  # Pushes and unchecked manual runs exercise the real handoff with a throwaway key.
+  rehearse:
+    needs: [build, apple, inspect]
+    if: ${{ !cancelled() && !inputs.publish && needs.inspect.result == 'success' }}
+    runs-on: xcode-27
+    timeout-minutes: 12
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      BUILD_NUMBER: ${{ needs.build.outputs.build }}
+      MARKETING_VERSION: ${{ needs.build.outputs.version }}
+      DMG_SHA: ${{ needs.build.outputs.digest }}
+    steps:
+      - *tools
+      - *candidate
+      - *eligibility
+      - &sparkle
+        name: Get the checksum-pinned Sparkle tool separately from the build
+        run: bash "$RUNNER_TEMP/trusted/scripts/release/fetch-sparkle.sh" "$RUNNER_TEMP/sparkle"
+      - name: Rehearse signing and verification without storing a signed release
         run: |
           set -euo pipefail
-          if [[ "$SIGNED" == true ]]; then
-            channel=signed
-            image=Daymail.dmg
-          else
-            channel=preview
-            image=Daymail-preview.dmg
-          fi
-          tag="daymail-$channel-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
-          scripts/release/appcast.sh "build/distribution/$image" "$tag"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Save the verified disk image, checksum and signed update feed
-        id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          tools="$RUNNER_TEMP/trusted/scripts/release"
+          export RELEASE_TAG="${RELEASE_TAG/daymail-signed-/daymail-preview-}"
+          read -r seed pub <<<"$(node -e '
+            const k = require("node:crypto").generateKeyPairSync("ed25519").privateKey.export({format:"jwk"});
+            console.log(...[k.d,k.x].map(x=>Buffer.from(x,"base64url").toString("base64")));
+          ')"
+          DAYMAIL_SPARKLE_PRIVATE_KEY="$seed" bash "$tools/seal.sh" candidate "$RUNNER_TEMP/sparkle/bin/sign_update"
+          unset seed
+          node "$tools/verify-feed.mjs" candidate "$RELEASE_TAG" "$MARKETING_VERSION" "$DMG_SHA" "$pub"
+          echo "Rehearsal passed. No public release was created." >> "$GITHUB_STEP_SUMMARY"
+
+  sign:
+    needs: [build, apple, inspect]
+    if: ${{ !cancelled() && inputs.publish && github.triggering_actor == github.actor && needs.inspect.result == 'success' }}
+    runs-on: xcode-27
+    timeout-minutes: 12
+    environment: daymail-release
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      BUILD_NUMBER: ${{ needs.build.outputs.build }}
+      MARKETING_VERSION: ${{ needs.build.outputs.version }}
+      DMG_SHA: ${{ needs.apple.outputs.digest || needs.build.outputs.digest }}
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - *tools
+      - *candidate
+      - *sparkle
+      - *eligibility
+      - name: Sign opaque bytes offline
+        env:
+          DAYMAIL_SPARKLE_PRIVATE_KEY: ${{ secrets.DAYMAIL_SPARKLE_PRIVATE_KEY }}
+        run: bash "$RUNNER_TEMP/trusted/scripts/release/seal.sh" candidate "$RUNNER_TEMP/sparkle/bin/sign_update"
+      - name: Authenticate the signed files before handoff
+        run: node "$RUNNER_TEMP/trusted/scripts/release/verify-feed.mjs" candidate "$RELEASE_TAG" "$MARKETING_VERSION" "$DMG_SHA" "$UPDATE_PUBLIC_KEY"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: daymail-dmg-${{ github.run_id }}-${{ github.run_attempt }}
+          name: verified-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            build/distribution/*.dmg
-            build/distribution/*.sha256
-            build/distribution/appcast.xml
+            candidate/Daymail.dmg
+            candidate/Daymail.dmg.sha256
+            candidate/appcast.xml
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
           compression-level: 0
 
   publish:
-    needs: package
+    needs: [build, apple, sign]
+    if: ${{ !cancelled() && inputs.publish && github.triggering_actor == github.actor && needs.sign.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      BUILD_NUMBER: ${{ needs.build.outputs.build }}
+      MARKETING_VERSION: ${{ needs.build.outputs.version }}
+      DMG_SHA: ${{ needs.apple.outputs.digest || needs.build.outputs.digest }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - *tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          artifact-ids: ${{ needs.package.outputs.artifact_id }}
-          path: artifacts
-      - name: Publish the verified image as the latest release
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          path: release
+      - name: Independently verify the exact three files against the pinned public key
+        run: node "$RUNNER_TEMP/trusted/scripts/release/verify-feed.mjs" release "$RELEASE_TAG" "$MARKETING_VERSION" "$DMG_SHA" "$UPDATE_PUBLIC_KEY"
+      - name: Recheck eligibility and publish an immutable release
         env:
           GH_TOKEN: ${{ github.token }}
-          SIGNED: ${{ needs.package.outputs.signed }}
-          RELEASE_TAG: ${{ needs.package.outputs.tag }}
-        run: |
-          set -euo pipefail
-          cd artifacts
-          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
-          # A publish-only retry must keep the original tag embedded in the signed feed.
-          [[ "$RELEASE_TAG" =~ ^daymail-(signed|preview)-$GITHUB_RUN_NUMBER-([1-9][0-9]*)$ ]]
-          build="$GITHUB_RUN_NUMBER.${BASH_REMATCH[2]}"
-          latest="$(sed -nE 's/^daymail-(signed|preview)-([0-9]+)-([0-9]+)$/\2.\3/p' <<< "$releases" | sort -V | tail -1)"
-          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$build" | sort -V | tail -1)" == "$latest" ]]; then
-            echo "This build or a newer build is already available."
-            exit 0
-          fi
-          if [[ "$SIGNED" == true ]]; then
-            sha256sum --check Daymail.dmg.sha256
-            channel=signed
-            title="Daymail build $build"
-            status="Signed with Developer ID and notarized by Apple."
-          else
-            if grep -q '^daymail-signed-' <<< "$releases"; then
-              echo "A signed release already exists. Restore release signing to update the public download." >&2
-              exit 1
-            fi
-            sha256sum --check Daymail-preview.dmg.sha256
-            mv Daymail-preview.dmg Daymail.dmg
-            sha256sum Daymail.dmg > Daymail.dmg.sha256
-            channel=preview
-            title="Daymail Preview $build (unnotarized)"
-            status="Preview build with an ad-hoc signature. Apple has not notarized this download or verified its developer. macOS Gatekeeper may block opening it."
-          fi
-          test -s Daymail.dmg
-          test -s appcast.xml
-          [[ "$RELEASE_TAG" == daymail-"$channel"-* ]]
-          gh release create "$RELEASE_TAG" Daymail.dmg Daymail.dmg.sha256 appcast.xml --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --latest --title "$title" \
-            --notes "$status For Apple silicon Macs running macOS 26 or later. Built from $GITHUB_SHA."
+        run: python3 -I "$RUNNER_TEMP/trusted/policy.py" publish
+      - name: Compare the public JLCD download and update feed with the verified bytes
+        run: python3 -I "$RUNNER_TEMP/trusted/policy.py" public-check

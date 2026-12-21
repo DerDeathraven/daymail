@@ -1,0 +1,3 @@
+# Hosted Apple silicon image, newer than actionlint's built-in runner list.
+self-hosted-runner:
+  labels: [xcode-27]
