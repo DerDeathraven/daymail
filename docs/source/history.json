@@ -1110,7 +1110,7 @@
         "Sources/Daymail/SoftwareUpdates.swift",
         "Daymail-Info.plist",
         "Tests/DaymailRenderingTests/ScreenTests.swift",
-        "scripts/release/test-appcast.sh",
+        "scripts/release/test-feed.sh",
         ".github/workflows/daymail-dmg.yml",
         "docs/distribution.md"
       ]
@@ -1128,7 +1128,29 @@
         ".github/workflows/daymail-dmg.yml",
         "Tests/DaymailRenderingTests/ScreenTests.swift",
         "docs/distribution.md",
-        "scripts/release/appcast.sh"
+        "scripts/release/sign-feed.sh"
+      ]
+    },
+    {
+      "id": "HIST-070",
+      "status": "2026-12-21",
+      "title": "Separate release signing from builds and browser tests",
+      "body": [
+        "Daymail preflight checks pull requests. A merge to main rehearses an update with a disposable key. The owner starts publication manually so routine changes can reach main without sending an update to installed copies.",
+        "Builds and browser tests run without release keys. Separate jobs handle optional Apple signing, inspection, offline Sparkle signing and publication. Each handoff checks the disk image digest. The publisher independently verifies both signatures and checks the immutable release and public downloads. The app’s update key, feed and JLCD link stay the same.",
+        "Offline policy tests covered stale commits, release order, channel changes, unexpected files and mismatched publication metadata. A local preview passed checksum and signature checks and all seven browser tests. The Apple signing preflight checked the mounted and copied app without importing credentials. Environment approval, the next public upgrade and Apple notarization still need verification.",
+        "Mobile releases should use their platform’s signing and update service. Keep release credentials separate from app tests, protect unsent drafts and exclude mail and account information from update requests."
+      ],
+      "files": [
+        "docs/distribution.md",
+        ".github/workflows/daymail-checks.yml",
+        ".github/workflows/daymail-dmg.yml",
+        "scripts/release/check-pins.py",
+        "scripts/release/policy.py",
+        "scripts/release/test-policy.py",
+        "scripts/release/sign-feed.sh",
+        "scripts/release/test-feed.sh",
+        "scripts/release/verify-feed.mjs"
       ]
     }
   ]

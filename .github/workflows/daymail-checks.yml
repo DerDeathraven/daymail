@@ -1,0 +1,41 @@
+name: Daymail checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Daymail preflight
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Flag protected release inputs for review
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- .github scripts Daymail.xcodeproj \
+            '*.entitlements' '*.plist' 'Package.resolved' 'Package.swift' '**/Package.resolved' '**/Package.swift'; then
+            echo 'Review release inputs before merging. Check workflows, scripts, project settings, entitlements and dependency pins in Files changed.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::notice::This pull request changes release inputs.'
+          fi
+      - name: Check release tools, settings and documentation
+        run: |
+          python3 scripts/release/check-pins.py
+          python3 scripts/release/test-policy.py
+          python3 scripts/docs.py --check
+      - name: Test Sparkle and reject tampered updates with disposable keys
+        run: |
+          scripts/release/fetch-sparkle.sh "$RUNNER_TEMP/sparkle"
+          scripts/release/test-feed.sh "$RUNNER_TEMP/sparkle/bin/sign_update"
+      - name: Test synthetic mail and automation
+        run: |
+          node --test Packages/MailTransportKit/Tests/AppleMailAutomation/AppleMail.test.js
+          swift test --package-path Packages/MailStore

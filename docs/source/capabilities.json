@@ -352,6 +352,7 @@
         "The JLCD download and Daymail Mail Service use the same mint envelope and sunrise as the app. Preview 0.10.0 build 9.1 is the first release with automatic updates. People on older builds need to quit Daymail and install an update-enabled copy in Applications once.",
         "The packaged app checks daily and shows the version and build when a download is ready. Choose Review Update to restart sooner or quit Daymail to install it. Finish any open message first. Daymail → Check for Updates starts a manual check. Settings → General → Software updates controls scheduled checks and installation.",
         "Checks use a signed Sparkle feed and a signed disk image. Mail and account details stay out of update requests. Development builds, isolated libraries and notification-only launches do not start the updater. The service stops during replacement and can resume when Daymail next opens.",
+        "A merge to main rehearses the release with a disposable key. The owner starts a public release manually. The workflow tests the app without release credentials, signs the verified disk image and feed on a separate Mac and checks both signatures before publishing. The JLCD download and update feed keep their existing addresses.",
         "The public app uses an installed copy of Google Chrome for newsletter preference pages. Daymail opens a separate browser session for that operation. Email and one-click unsubscribe can run without Chrome.",
         "This installer is specific to macOS. Mobile distribution needs its own platform packaging, signing and permissions. Use only synthetic accounts and messages in public screenshots."
       ],
@@ -363,7 +364,9 @@
         "Sources/Daymail/SoftwareUpdates.swift",
         "Sources/Daymail/DaymailApp.swift",
         "docs/marketing/product-page/brand/Daymail.icns",
-        "scripts/release/appcast.sh"
+        "scripts/release/sign-feed.sh",
+        ".github/workflows/daymail-dmg.yml",
+        "scripts/release/verify-feed.mjs"
       ]
     },
     {
