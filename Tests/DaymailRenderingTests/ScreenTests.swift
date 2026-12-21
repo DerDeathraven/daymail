@@ -1471,20 +1471,27 @@ final class ScreenTests: XCTestCase {
                 for x in stride(from: screen.minX + 6, to: screen.maxX, by: 12) {
                     guard let node = surface.accessibilityHitTest(NSPoint(x: x, y: y)) as AnyObject?,
                           node.accessibilityRole?() == .button,
-                          node.accessibilityLabel?() == title || node.accessibilityTitle?() == title else { continue }
+                          node.accessibilityLabel?() == title || node.accessibilityTitle?() == title,
+                          node.isAccessibilityEnabled?() == true else { continue }
                     return node.accessibilityFrame?()
                 }
             }
             return nil
         }
         func press(_ title: String) async throws {
-            try await Task.sleep(for: .milliseconds(500))
-            let current = window.attachedSheet ?? window
-            let surface = try XCTUnwrap(current.contentView)
-            surface.layoutSubtreeIfNeeded()
-            let frame = surface.bounds
-            try exportScreenshot(of: surface, rect: frame, name: "Profile " + title, doubleResolution: true)
-            let bounds = try XCTUnwrap(buttonFrame(title, in: surface, window: current), title)
+            // The scan and privacy preview finish asynchronously. A visible
+            // button can still be disabled, and the sheet can change windows.
+            var ready: (NSWindow, NSView, NSRect)?
+            try await waitForReader("enabled button " + title) {
+                let current = window.attachedSheet ?? window
+                guard let surface = current.contentView else { return false }
+                surface.layoutSubtreeIfNeeded()
+                guard let bounds = buttonFrame(title, in: surface, window: current) else { return false }
+                ready = (current, surface, bounds)
+                return true
+            }
+            let (current, surface, bounds) = try XCTUnwrap(ready, title)
+            try exportScreenshot(of: surface, rect: surface.bounds, name: "Profile " + title, doubleResolution: true)
             let point = NSPoint(x: bounds.midX, y: bounds.midY)
             try click(at: current.convertPoint(fromScreen: point), in: current)
         }
