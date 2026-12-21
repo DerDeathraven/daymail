@@ -22,8 +22,9 @@ The [signed update feed](https://github.com/DerDeathraven/daymail/releases/lates
 
 1. Open a pull request against `main` in `DerDeathraven/daymail`. Review the changes, especially the workflows, dependency versions and signing tools. The required **Daymail preflight** check must pass. This project has a single owner and requires no second reviewer. Keep private history out of the public branch by following the [source publication guide](public-source.md).
 2. Merge the reviewed change. A push to `main` rehearses packaging, inspection, signing with a disposable key and verification. It leaves the public download unchanged. A manual run with **Publish** unchecked does the same.
-3. After the rehearsal passes, the owner can select **Actions → Daymail DMG → Run workflow**, choose `main` and check **Publish this commit as an update**. This builds a fresh candidate. In the job summary, compare the commit SHA with the reviewed commit and check the version, channel, build number and disk image SHA-256. If GitHub requests an environment review, approve only the expected candidate. For an Apple release, check the final digest after notarization and stapling.
-4. Confirm the publish job reports an immutable release with exactly `Daymail.dmg`, `Daymail.dmg.sha256` and `appcast.xml`. It compares the public JLCD download and the public feed with the verified bytes. A failure during these final checks can happen after publication. Check the existing tag before retrying.
+3. After the rehearsal passes, select **Actions → Daymail DMG → Run workflow**, choose `main`, check **Publish this commit as an update** and start the run. This builds a fresh candidate.
+4. Open the run when it pauses for approval. Match the commit SHA to the reviewed commit. Check the version, channel, build number and disk image SHA-256 in the job summaries. For a preview, the build and inspection digests must match. Select **Review deployments**, choose `daymail-release` and click **Approve and deploy** to allow Sparkle signing. Reject the deployment if any detail is unexpected.
+5. Confirm the publish job reports an immutable release with exactly `Daymail.dmg`, `Daymail.dmg.sha256` and `appcast.xml`. It compares the public JLCD download and the public feed with the verified bytes. A failure during these final checks can happen after publication. Check the existing tag before retrying.
 
 Both app bundles use the run number and attempt as the build number, such as `10.2`. A retry of publication alone keeps the original build and tag. Rebuild if `main` advances or the one-day Actions artifacts expire. A newer or equal published build blocks promotion. Once a Developer ID release ships, the workflow rejects a return to previews. To correct an immutable release, publish a newer build.
 
@@ -31,13 +32,13 @@ Both app bundles use the run number and attempt as the build number, such as `10
 
 Allow only `actions/checkout`, `actions/upload-artifact` and `actions/download-artifact` at their approved full commit SHAs. Require a pull request and **Daymail preflight** on `main`. Keep immutable releases enabled for future publications. These settings do not retroactively protect earlier releases.
 
-Restrict both release environments to `main`. The `daymail-release` environment already holds `DAYMAIL_SPARKLE_PRIVATE_KEY`. Both release channels use this key. Keep an encrypted backup and restore the same key if needed. The public key in `Daymail-Info.plist` must match the workflow. A different key would interrupt updates for installed copies.
+Both `daymail-release` and `daymail-apple` accept deployments only from `main`. The repository owner is the sole required reviewer and can approve their own run. Administrator bypass is disabled. This extra confirmation guards against accidental publication. Someone who takes over the owner account could still start and approve a release.
 
-The recommended environment approval rule is pending. Configure the owner as a required reviewer and allow the owner to approve their own run. Apply the same rule to `daymail-apple` before using it. Until a rule is active, selecting **Publish** can start signing without another prompt.
+The `daymail-release` environment holds `DAYMAIL_SPARKLE_PRIVATE_KEY`. Both release channels use this key. Keep an encrypted backup and restore the same key if needed. The public key in `Daymail-Info.plist` must match the workflow. A different key would interrupt updates for installed copies.
 
 ### Enable Developer ID releases
 
-Apple credentials are not configured. Public previews carry an ad-hoc app signature and a signed Sparkle feed. To enable [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), add these secrets to `daymail-apple` and then set the repository Actions variable `DAYMAIL_PUBLIC_RELEASES` to `true`.
+The `daymail-apple` environment is empty and Developer ID releases are disabled. Public previews carry an ad-hoc app signature and a signed Sparkle feed. To enable [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), add these secrets to `daymail-apple` and then set the repository Actions variable `DAYMAIL_PUBLIC_RELEASES` to `true`.
 
 | Apple environment secret | Value |
 | --- | --- |
@@ -47,7 +48,7 @@ Apple credentials are not configured. Public previews carry an ad-hoc app signat
 | `DAYMAIL_NOTARY_KEY_ID` | Key ID for that API key |
 | `DAYMAIL_NOTARY_ISSUER_ID` | Issuer ID for the API key |
 
-The Apple job validates the preview bundle, signs the nested components and app, signs the disk image, submits it to Apple and staples the accepted ticket. It uses separate temporary keychains and never runs the candidate. A failure stops the release. Rehearsals still use an ad-hoc preview.
+Developer ID releases require two approvals in order. Review the build summary and approve `daymail-apple` first. The Apple job validates the preview bundle, signs the nested components and app, signs the disk image, submits it to Apple and staples the accepted ticket. It uses separate temporary keychains and never runs the candidate. A failure stops the release. Signing and stapling change the disk image. Check the final SHA-256 in the inspection summary before approving `daymail-release` for Sparkle signing. Rehearsals still use an ad-hoc preview.
 
 ## Review signing tools
 
